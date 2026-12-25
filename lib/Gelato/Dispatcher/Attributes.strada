@@ -1,7 +1,7 @@
-package Drogo::Dispatcher::Attributes;
+package Gelato::Dispatcher::Attributes;
 version "0.27.0";
 
-# Drogo::Dispatcher::Attributes - the dispatch flags of a package's subs.
+# Gelato::Dispatcher::Attributes - the dispatch flags of a package's subs.
 #
 # Perl's Drogo marks dispatchable subs with code attributes:
 #
@@ -17,15 +17,15 @@ version "0.27.0";
 #   func beavers(scalar $self) :ActionRegex('king/(.*)/snake') { ... }
 #
 # Strada hands each attributed function of a dispatch class to
-# MODIFY_CODE_ATTRIBUTES below (the class inherits it: `use Drogo::Dispatch;`
-# makes the class a Drogo::Dispatcher, which extends this package). An
-# attribute that is not one of Drogo's stops the program when it starts,
+# MODIFY_CODE_ATTRIBUTES below (the class inherits it: `use Gelato::Dispatch;`
+# makes the class a Gelato::Dispatcher, which extends this package). An
+# attribute that is not one of Gelato's stops the program when it starts,
 # naming the function; Perl's Drogo ignores it.
 #
 # attr() and attrs() register the same thing by hand, for a class whose
 # functions are not known when it is compiled.
 #
-# The flags are stored exactly as Drogo stores them: "index", "action",
+# The flags are stored exactly as Gelato stores them: "index", "action",
 # "action_match", "action_regex-PATTERN", "path-DESCRIPTION".
 
 our hash %dispatch_flags = ();   # package => { sub name => flag }
@@ -71,7 +71,7 @@ func attr(str $pack, str $name, ...@attrs) void {
         } elsif ($attr eq "ActionMatch") {
             $flags->{$name} = "action_match";
         } elsif ($attr =~ /^ActionRegex/) {
-            my scalar $regex = Drogo::Dispatcher::Attributes::_attr_argument($attr);
+            my scalar $regex = Gelato::Dispatcher::Attributes::_attr_argument($attr);
 
             die("Invalid ActionRegex in " . $pack . " (" . $name . "): " . $attr . "\n")
                 unless defined($regex);
@@ -84,7 +84,7 @@ func attr(str $pack, str $name, ...@attrs) void {
 
             $flags->{$name} = "action_regex-" . $regex;
         } elsif ($attr =~ /^Path/) {
-            my scalar $desc = Drogo::Dispatcher::Attributes::_attr_argument($attr);
+            my scalar $desc = Gelato::Dispatcher::Attributes::_attr_argument($attr);
             $desc = "" unless defined($desc);
 
             $flags->{$name} = "path-" . $desc;
@@ -101,7 +101,7 @@ func MODIFY_CODE_ATTRIBUTES(scalar $pack, str $name, scalar $ref, ...@attrs) arr
         my str $attr = "" . $a;
         if ($attr eq "Index" || $attr eq "Action" || $attr eq "ActionMatch"
             || $attr =~ /^ActionRegex\(/ || $attr =~ /^Path\(/) {
-            Drogo::Dispatcher::Attributes::attr("" . $pack, $name, $attr);
+            Gelato::Dispatcher::Attributes::attr("" . $pack, $name, $attr);
         } else {
             push(@unknown, $attr);
         }
@@ -113,7 +113,7 @@ func MODIFY_CODE_ATTRIBUTES(scalar $pack, str $name, scalar $ref, ...@attrs) arr
 func attrs(str $pack, ...@pairs) void {
     my int $i = 0;
     while ($i + 1 < scalar(@pairs)) {
-        Drogo::Dispatcher::Attributes::attr($pack, "" . $pairs[$i], $pairs[$i + 1]);
+        Gelato::Dispatcher::Attributes::attr($pack, "" . $pairs[$i], $pairs[$i + 1]);
         $i = $i + 2;
     }
 }
@@ -138,7 +138,7 @@ func get(str $pack, str $name) {
 func get_dispatch_flags(scalar $self) scalar {
     my str $class = ref($self) || $self;
 
-    $cached_flags{$class} = Drogo::Dispatcher::Attributes::get_package_dispatch_flags($class)
+    $cached_flags{$class} = Gelato::Dispatcher::Attributes::get_package_dispatch_flags($class)
         unless exists($cached_flags{$class});
 
     return $cached_flags{$class};

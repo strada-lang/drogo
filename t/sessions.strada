@@ -3,10 +3,10 @@
 # depend on the store.
 
 use Test;
-use Drogo;
-use Drogo::Session::File;
-use Drogo::Session::DBI;
-use Drogo::Session::Custom;
+use Gelato;
+use Gelato::Session::File;
+use Gelato::Session::DBI;
+use Gelato::Session::Custom;
 use DBI;
 use JSON;
 use Sess;
@@ -29,30 +29,30 @@ func set_cookie(scalar $r, str $name) scalar {
 
 func get(str $uri, str $args, str $id) scalar {
     my hash %h = ();
-    $h{"cookie"} = "drogo_session=" . $id if $id ne "";
+    $h{"cookie"} = "gelato_session=" . $id if $id ne "";
     return Sess->handler("uri" => $uri, "args" => $args, "headers_in" => \%h);
 }
 
 func check_store(str $label, scalar $store) void {
-    Drogo::Dispatch::setup("Sess", "session" => { "store" => $store, "ttl" => 1000 });
+    Gelato::Dispatch::setup("Sess", "session" => { "store" => $store, "ttl" => 1000 });
 
     # nothing set: no session, no cookie
     my scalar $r = get("/", "", "");
-    Test::ok(!defined(set_cookie($r, "drogo_session")), $label . ": a page that uses no session sets no cookie");
+    Test::ok(!defined(set_cookie($r, "gelato_session")), $label . ": a page that uses no session sets no cookie");
     $r = get("/show", "", "");
     Test::is($r->{"output"}, "active=0 owner= ", $label . ": reading an empty session");
-    Test::ok(!defined(set_cookie($r, "drogo_session")), $label . ": and reading starts none");
+    Test::ok(!defined(set_cookie($r, "gelato_session")), $label . ": and reading starts none");
 
     # first set: cookie and stored
     $r = get("/put", "k=color&v=blue", "");
-    my str $id = "" . (set_cookie($r, "drogo_session") // "");
+    my str $id = "" . (set_cookie($r, "gelato_session") // "");
     Test::like($id, "^[0-9a-f]{48}\$", $label . ": the first set gives the browser an id");
     Test::like("" . $r->{"headers_out"}->{"Set-Cookie"}, "path=/; expires=.* GMT; HttpOnly; SameSite=Lax",
         $label . ": cookie attributes");
 
     $r = get("/show", "", $id);
     Test::is($r->{"output"}, "active=1 owner= color=blue", $label . ": the next request reads it");
-    Test::ok(!defined(set_cookie($r, "drogo_session")), $label . ": and the cookie is not sent again");
+    Test::ok(!defined(set_cookie($r, "gelato_session")), $label . ": and the cookie is not sent again");
 
     $r = get("/put", "k=size&v=9", $id);
     $r = get("/show", "", $id);
@@ -79,7 +79,7 @@ func check_store(str $label, scalar $store) void {
 
     # sign in: new id, the old one is dead, data kept
     $r = get("/signin", "who=ada", $id);
-    my str $id2 = "" . (set_cookie($r, "drogo_session") // "");
+    my str $id2 = "" . (set_cookie($r, "gelato_session") // "");
     Test::ok($id2 ne $id && $id2 =~ /^[0-9a-f]{48}$/, $label . ": regenerate gives a new id");
     $r = get("/show", "", $id2);
     Test::like($r->{"output"}, "owner=ada .*color=blue.*user=ada", $label . ": with the data and the owner");
@@ -88,9 +88,9 @@ func check_store(str $label, scalar $store) void {
 
     # a second session of the same owner; count; end them all
     $r = get("/signin", "who=ada", "");
-    my str $id3 = "" . (set_cookie($r, "drogo_session") // "");
+    my str $id3 = "" . (set_cookie($r, "gelato_session") // "");
     $r = get("/signin", "who=bob", "");
-    my str $bob = "" . (set_cookie($r, "drogo_session") // "");
+    my str $bob = "" . (set_cookie($r, "gelato_session") // "");
     $r = get("/others", "who=ada", $id2);
     Test::is($r->{"output"}, "n=2", $label . ": count_owned");
     $r = get("/kick", "who=ada", $bob);
@@ -102,14 +102,14 @@ func check_store(str $label, scalar $store) void {
 
     # sign out
     $r = get("/signout", "", $bob);
-    Test::is(set_cookie($r, "drogo_session"), "", $label . ": destroy clears the cookie");
+    Test::is(set_cookie($r, "gelato_session"), "", $label . ": destroy clears the cookie");
     Test::like("" . $r->{"headers_out"}->{"Set-Cookie"}, "expires=", $label . ": with a date in the past");
     $r = get("/show", "", $bob);
     Test::is($r->{"output"}, "active=0 owner= ", $label . ": and the data is gone");
 
     # clear keeps the session
     $r = get("/put", "k=a&v=1", "");
-    my str $id4 = "" . (set_cookie($r, "drogo_session") // "");
+    my str $id4 = "" . (set_cookie($r, "gelato_session") // "");
     $r = get("/wipe", "", $id4);
     $r = get("/show", "", $id4);
     Test::is($r->{"output"}, "active=1 owner= ", $label . ": clear empties, the session stays");
@@ -126,10 +126,10 @@ func check_store(str $label, scalar $store) void {
     Test::like($r->{"output"}, "late=yes", $label . ": set while streaming is saved");
 
     # expiry
-    Drogo::Dispatch::setup("Sess", "session" => { "store" => $store, "ttl" => -5 });
+    Gelato::Dispatch::setup("Sess", "session" => { "store" => $store, "ttl" => -5 });
     $r = get("/put", "k=x&v=y", "");
-    my str $old = "" . (set_cookie($r, "drogo_session") // "");
-    Drogo::Dispatch::setup("Sess", "session" => { "store" => $store, "ttl" => 1000 });
+    my str $old = "" . (set_cookie($r, "gelato_session") // "");
+    Gelato::Dispatch::setup("Sess", "session" => { "store" => $store, "ttl" => 1000 });
     $r = get("/show", "", $old);
     Test::is($r->{"output"}, "active=0 owner= ", $label . ": an expired session is not read");
     $store->sweep();
@@ -138,20 +138,20 @@ func check_store(str $label, scalar $store) void {
 }
 
 func main() int {
-    Drogo::Guts::set_warn_handler(func (str $message) { push(@warnings, $message); });
+    Gelato::Guts::set_warn_handler(func (str $message) { push(@warnings, $message); });
 
-    my str $top = core::mkdtemp("/tmp/drogo-sess-XXXXXX");
+    my str $top = core::mkdtemp("/tmp/gelato-sess-XXXXXX");
 
     # --- memory
-    check_store("memory", Drogo::Session::Memory->new());
+    check_store("memory", Gelato::Session::Memory->new());
 
     # --- files
-    check_store("file", Drogo::Session::File->new("dir" => $top . "/files"));
+    check_store("file", Gelato::Session::File->new("dir" => $top . "/files"));
     Test::ok(-d $top . "/files", "file: the directory was made");
 
     # --- a database (SQLite), the handle from a function
     my int $connects = 0;
-    my scalar $dbstore = Drogo::Session::DBI->new("connect" => func () {
+    my scalar $dbstore = Gelato::Session::DBI->new("connect" => func () {
         $connects = $connects + 1;
         return DBI::connect("dbi:SQLite:dbname=" . $top . "/s.db", "", "");
     });
@@ -159,21 +159,21 @@ func main() int {
     Test::is_num($connects, 1, "dbi: connected once in this process");
 
     my scalar $other = DBI::connect("dbi:SQLite:dbname=" . $top . "/s.db", "", "");
-    my scalar $rows = DBI::selectall_hashref($other, "SELECT id, data, expires, owner FROM drogo_sessions", []);
+    my scalar $rows = DBI::selectall_hashref($other, "SELECT id, data, expires, owner FROM gelato_sessions", []);
     Test::ok(scalar(@{$rows}) > 0, "dbi: the rows are in the table");
     Test::like("" . $rows->[0]->{"data"}, "^\\{", "dbi: data is JSON");
 
     # an existing handle and another table name
-    check_store("dbi/dbh", Drogo::Session::DBI->new("dbh" => $other, "table" => "web_sessions"));
+    check_store("dbi/dbh", Gelato::Session::DBI->new("dbh" => $other, "table" => "web_sessions"));
     Test::ok(int(DBI::selectcol($other, "SELECT COUNT(*) FROM web_sessions", [])) > 0, "dbi/dbh: its own table");
 
     my int $refused = 0;
-    try { Drogo::Session::DBI->new("dbh" => $other, "table" => "x; drop"); } catch ($e) { $refused = 1; }
+    try { Gelato::Session::DBI->new("dbh" => $other, "table" => "x; drop"); } catch ($e) { $refused = 1; }
     Test::ok($refused, "dbi: a table name that is not a name is refused");
 
     # --- a store made of functions (here: a hash of JSON strings)
     my hash %kv = ();
-    check_store("custom", Drogo::Session::Custom->new(
+    check_store("custom", Gelato::Session::Custom->new(
         "load" => func (str $id) {
             return undef unless exists($kv{$id});
             my scalar $row = JSON::decode($kv{$id});
@@ -204,8 +204,8 @@ func main() int {
 
     # --- the store given as a function: made once
     my int $made = 0;
-    my scalar $maker = func () { $made = $made + 1; return Drogo::Session::Memory->new(); };
-    Drogo::Dispatch::setup("Sess", "session" => { "store" => $maker, "cookie" => "sid", "secure" => 1 });
+    my scalar $maker = func () { $made = $made + 1; return Gelato::Session::Memory->new(); };
+    Gelato::Dispatch::setup("Sess", "session" => { "store" => $maker, "cookie" => "sid", "secure" => 1 });
     my scalar $r = Sess->handler("uri" => "/put", "args" => "k=a&v=b");
     my str $sid = "" . (set_cookie($r, "sid") // "");
     Test::like($sid, "^[0-9a-f]{48}\$", "settings: the cookie's name");
@@ -216,14 +216,14 @@ func main() int {
     Test::is_num($made, 1, "settings: the store function ran once");
 
     # --- renewal past half the lifetime
-    my scalar $mem = Drogo::Session::Memory->new();
-    Drogo::Dispatch::setup("Sess", "session" => { "store" => $mem, "ttl" => 1000 });
+    my scalar $mem = Gelato::Session::Memory->new();
+    Gelato::Dispatch::setup("Sess", "session" => { "store" => $mem, "ttl" => 1000 });
     $mem->save("a" x 48, { "k" => "v" }, core::time() + 900, "");
     $r = get("/show", "", "a" x 48);
-    Test::ok(!defined(set_cookie($r, "drogo_session")), "renewal: not in the first half of its life");
+    Test::ok(!defined(set_cookie($r, "gelato_session")), "renewal: not in the first half of its life");
     $mem->save("b" x 48, { "k" => "v" }, core::time() + 100, "");
     $r = get("/show", "", "b" x 48);
-    Test::is(set_cookie($r, "drogo_session"), "b" x 48, "renewal: past half, the cookie is sent again");
+    Test::is(set_cookie($r, "gelato_session"), "b" x 48, "renewal: past half, the cookie is sent again");
     Test::ok($mem->load("b" x 48)->[1] > core::time() + 900, "renewal: and the session saved with a new expiry");
 
     # --- a session started after start_stream cannot send its cookie
@@ -232,19 +232,19 @@ func main() int {
     Test::like(join("", @warnings), "after start_stream", "a session started while streaming: warned");
 
     # --- default store, sessions off
-    Drogo::Dispatch::setup("Sess", "session" => 1);
+    Gelato::Dispatch::setup("Sess", "session" => 1);
     $r = get("/put", "k=d&v=1", "");
-    my str $did = "" . (set_cookie($r, "drogo_session") // "");
+    my str $did = "" . (set_cookie($r, "gelato_session") // "");
     $r = get("/show", "", $did);
     Test::is($r->{"output"}, "active=1 owner= d=1", "session => 1: the default file store");
     $r = get("/signout", "", $did);
 
-    Drogo::Dispatch::setup("Sess");
+    Gelato::Dispatch::setup("Sess");
     $r = get("/show", "", "");
     Test::is($r->{"output"}, "error page", "without session => ...: r()->session() is an error");
-    Test::like("" . Drogo::Guts::get_error(), "sessions are not switched on", "that says how to switch it on");
+    Test::like("" . Gelato::Guts::get_error(), "sessions are not switched on", "that says how to switch it on");
 
-    core::system("rm -rf " . $top) if $top =~ /^\/tmp\/drogo-sess-[A-Za-z0-9]{6}$/;
+    core::system("rm -rf " . $top) if $top =~ /^\/tmp\/gelato-sess-[A-Za-z0-9]{6}$/;
 
     return Test::done_testing();
 }

@@ -1,11 +1,11 @@
 package Tracker::Users;
 
-# Accounts, in an SQLite database, and the store that keeps Drogo's
+# Accounts, in an SQLite database, and the store that keeps Gelato's
 # sessions in the same database.
 #
 #   users           name (key), pass (crypt(3) hash, never the password),
 #                   role ("admin" or "user"), created
-#   drogo_sessions  Drogo::Session::DBI's table: id (what the cookie
+#   gelato_sessions  Gelato::Session::DBI's table: id (what the cookie
 #                   holds), data, expires, owner (the account's name)
 #
 # The file is $TRACKER_USERS, or the data file's name with ".users.db"
@@ -17,7 +17,7 @@ package Tracker::Users;
 
 use DBI;
 use crypt;
-use Drogo::Session::DBI;
+use Gelato::Session::DBI;
 use Tracker::Store;
 
 our str $file = "";
@@ -26,11 +26,11 @@ our int $dbh_pid = 0;
 
 our scalar $store = undef;
 
-# Where Drogo keeps the sessions: a table of this database, reached
+# Where Gelato keeps the sessions: a table of this database, reached
 # through whatever connection this process has.
 func sessions() scalar {
     unless (defined($store)) {
-        $store = Drogo::Session::DBI->new("connect" => func () { return Tracker::Users::db(); });
+        $store = Gelato::Session::DBI->new("connect" => func () { return Tracker::Users::db(); });
     }
     return $store;
 }
@@ -87,7 +87,7 @@ func seed() void {
 # Empty both tables and put the sample accounts back.
 func reset() void {
     my scalar $conn = Tracker::Users::sessions()->dbh();
-    DBI::do_sql($conn, "DELETE FROM drogo_sessions");
+    DBI::do_sql($conn, "DELETE FROM gelato_sessions");
     DBI::do_sql($conn, "DELETE FROM users");
     Tracker::Users::seed();
 }

@@ -1,7 +1,7 @@
 # Tracker, built from module objects (strada -M): every module is compiled
 # on its own, and a change to one page recompiles that page's object and
 # links again. A complete application of its own: its sources are in lib/,
-# and it shares nothing with ../tracker but Drogo.
+# and it shares nothing with ../tracker but Gelato.
 #
 #   make            build build/tracker.so (Cannoli) and build/tracker_http
 #   make run        start the sandbox on http://127.0.0.1:8091/
@@ -9,12 +9,12 @@
 #   make check      build, serve on a spare port, test with curl
 #   make clean      remove build/ and the sandbox data
 #
-# The building is Drogo's drogo.mk, which finds lib/, app_cannoli.strada
+# The building is Gelato's gelato.mk, which finds lib/, app_cannoli.strada
 # and app_http.strada here; what is below is the tracker's own.
 # Overridable: STRADA, CANNOLI, PORT, CHECK_PORT, DATA, JOBS, OPT,
 #   SERVER=cannoli|http  (default: Cannoli when it can load the library)
 
-DROGO = ../..
+GELATO = ../..
 APP   = tracker
 
 PORT       ?= 8091
@@ -26,7 +26,7 @@ RUN_DEPS = sandbox
 RUN_NOTE = Sign in as ada, grace, linus or admin, password: sandbox
 CLEAN    = var
 
-include $(DROGO)/drogo.mk
+include $(GELATO)/gelato.mk
 
 .PHONY: sandbox reset check
 

@@ -1,23 +1,23 @@
-package Drogo::Dispatcher;
+package Gelato::Dispatcher;
 version "0.27.0";
 
-# Drogo::Dispatcher - internals for Drogo dispatching.
+# Gelato::Dispatcher - internals for Gelato dispatching.
 #
 # The automatic dispatcher built on the flags of
-# Drogo::Dispatcher::Attributes. A port of Drogo::Dispatcher (Drogo 0.27).
+# Gelato::Dispatcher::Attributes. A port of Drogo::Dispatcher (Drogo 0.27).
 
-use Drogo::Dispatcher::Attributes;
-use Drogo::Guts;
-use Drogo::Response;
-use Drogo::Request;
-use Drogo::RequestResponse;
-use Drogo::Server::Test;
+use Gelato::Dispatcher::Attributes;
+use Gelato::Guts;
+use Gelato::Response;
+use Gelato::Request;
+use Gelato::RequestResponse;
+use Gelato::Server::Test;
 
-# handler() calls into Drogo::Dispatch. Named here so that this module also
+# handler() calls into Gelato::Dispatch. Named here so that this module also
 # compiles on its own (strada -M); the () keeps its import from running.
-use Drogo::Dispatch ();
+use Gelato::Dispatch ();
 
-extends Drogo::Dispatcher::Attributes;
+extends Gelato::Dispatcher::Attributes;
 
 # keep a list of dispatched paths
 our hash %path_cache = ();
@@ -89,8 +89,8 @@ func dig_for_dispatch(scalar $self, hash %params) scalar {
     $remote_class = join("::", $class, join("::", @paths))
         if scalar(@paths);
 
-    if (Drogo::Dispatcher::_is_dispatch_class($remote_class)) {
-        my scalar $methods    = Drogo::Dispatcher::Attributes::get_dispatch_flags($remote_class);
+    if (Gelato::Dispatcher::_is_dispatch_class($remote_class)) {
+        my scalar $methods    = Gelato::Dispatcher::Attributes::get_dispatch_flags($remote_class);
         my int    $used_index = 0;
 
         # if this is a page index, find the index sub name
@@ -105,7 +105,7 @@ func dig_for_dispatch(scalar $self, hash %params) scalar {
             $used_index = 1;
 
             # index requested but no :Index sub in this package
-            return Drogo::Dispatcher::_bad_dispatch($called_path,
+            return Gelato::Dispatcher::_bad_dispatch($called_path,
                 $remote_class . " has no :Index function")
                 unless defined($index_method);
 
@@ -128,8 +128,8 @@ func dig_for_dispatch(scalar $self, hash %params) scalar {
         {
             my str $jump_class = join("::", $remote_class, $method);
 
-            if (Drogo::Dispatcher::_is_dispatch_class($jump_class)) {
-                return Drogo::Dispatcher::dig_for_dispatch(
+            if (Gelato::Dispatcher::_is_dispatch_class($jump_class)) {
+                return Gelato::Dispatcher::dig_for_dispatch(
                     $self,
                     "class"        => $jump_class,
                     "path"         => "",
@@ -148,7 +148,7 @@ func dig_for_dispatch(scalar $self, hash %params) scalar {
         }
     } else {
         push(@why, $remote_class . " is not a dispatch class (no module that defines it is used"
-            . " by the program, or it does not inherit from a class with `use Drogo::Dispatch;`)");
+            . " by the program, or it does not inherit from a class with `use Gelato::Dispatch;`)");
     }
 
     # No direct hit: walk backward from the deepest class towards the
@@ -162,8 +162,8 @@ func dig_for_dispatch(scalar $self, hash %params) scalar {
         while (1) {
             my str $jump_class = join("::", $class, @jump_paths);
 
-            if (Drogo::Dispatcher::_is_dispatch_class($jump_class)) {
-                my scalar $match = Drogo::Dispatcher::_match_patterns($jump_class, \@post_args, $called_path);
+            if (Gelato::Dispatcher::_is_dispatch_class($jump_class)) {
+                my scalar $match = Gelato::Dispatcher::_match_patterns($jump_class, \@post_args, $called_path);
                 return $match if $match;
 
                 push(@offered, "'" . join("/", @post_args) . "' to " . $jump_class);
@@ -177,7 +177,7 @@ func dig_for_dispatch(scalar $self, hash %params) scalar {
             . join(", ", @offered)) if scalar(@offered);
     }
 
-    return Drogo::Dispatcher::_bad_dispatch($called_path, join("; ", @why));
+    return Gelato::Dispatcher::_bad_dispatch($called_path, join("; ", @why));
 }
 
 # The result for a path that has no page; "why" is for people.
@@ -193,7 +193,7 @@ func _bad_dispatch(str $called_path, str $why) scalar {
 # Try the ActionMatch, ActionRegex and Path subs of $class against the
 # trailing path components. Returns dispatch data or undef.
 func _match_patterns(str $jump_class, scalar $post_args, str $called_path) scalar {
-    my scalar $dispatch_flags = Drogo::Dispatcher::Attributes::get_dispatch_flags($jump_class);
+    my scalar $dispatch_flags = Gelato::Dispatcher::Attributes::get_dispatch_flags($jump_class);
 
     my array @rest = @{$post_args};
     my scalar $first = shift(@rest);
@@ -252,16 +252,16 @@ func _match_patterns(str $jump_class, scalar $post_args, str $called_path) scala
 #
 # The entry point `use Drogo::Dispatch` gives a class in Perl. With a
 # server object it dispatches that server's request; without one it makes
-# a Drogo::Server::Test from the parameters (uri, args, request_method,
+# a Gelato::Server::Test from the parameters (uri, args, request_method,
 # request_body, headers_in, remote_addr) and returns it.
 func handler(scalar $self, hash %custom_params) scalar {
     my str $class  = ref($self) || $self;
-    my str $caller = Drogo::Dispatch::dispatch_class($class);
-    my scalar $params = Drogo::Dispatch::params_for($caller);
+    my str $caller = Gelato::Dispatch::dispatch_class($class);
+    my scalar $params = Gelato::Dispatch::params_for($caller);
 
     my scalar $server_obj = $custom_params{"server"} || $self;
 
-    return Drogo::Dispatch::local_dispatch(
+    return Gelato::Dispatch::local_dispatch(
         $server_obj,
         "class"         => $caller,
         "app_path"      => $params->{"app_path"},
@@ -282,55 +282,55 @@ func handler(scalar $self, hash %custom_params) scalar {
 # What answers a path that has no page, unless the application has its
 # own bad_dispatch: a plain 404.
 func bad_dispatch(scalar $self) {
-    Drogo::Guts::status(undef, 404);
-    Drogo::Guts::header(undef, "text/plain; charset=utf-8");
-    Drogo::Guts::print(undef, "Not Found\n");
+    Gelato::Guts::status(undef, 404);
+    Gelato::Guts::header(undef, "text/plain; charset=utf-8");
+    Gelato::Guts::print(undef, "Not Found\n");
 }
 
 # What a path under a `static` prefix dispatches to: every dispatch class
-# inherits it. The file was found by Drogo::Static::lookup.
-func drogo_static_file(scalar $self) {
-    my array @found = Drogo::Guts::matches();
+# inherits it. The file was found by Gelato::Static::lookup.
+func gelato_static_file(scalar $self) {
+    my array @found = Gelato::Guts::matches();
 
-    my scalar $max_age = Drogo::Guts::option(undef, "static_max_age");
-    Drogo::Guts::header_set(undef, "Cache-Control", "public, max-age=" . int($max_age))
+    my scalar $max_age = Gelato::Guts::option(undef, "static_max_age");
+    Gelato::Guts::header_set(undef, "Cache-Control", "public, max-age=" . int($max_age))
         if (defined($max_age) && "" . $max_age =~ /^\d+$/);
 
-    unless (scalar(@found) && Drogo::Guts::send_file(undef, $found[0])) {
-        Drogo::Guts::status(undef, 404);
-        Drogo::Guts::print(undef, "Not found\n");
+    unless (scalar(@found) && Gelato::Guts::send_file(undef, $found[0])) {
+        Gelato::Guts::status(undef, 404);
+        Gelato::Guts::print(undef, "Not found\n");
     }
 }
 
 # $self->server - the server object.
 func server(scalar $self) scalar {
-    return Drogo::Guts::server();
+    return Gelato::Guts::server();
 }
 
 # $self->r - the RequestResponse object.
 func r(scalar $self) scalar {
-    return Drogo::RequestResponse::new("Drogo::RequestResponse", $self);
+    return Gelato::RequestResponse::new("Gelato::RequestResponse", $self);
 }
 
 # $self->dispatcher - same as r.
 func dispatcher(scalar $self) scalar {
-    return Drogo::RequestResponse::new("Drogo::RequestResponse", $self);
+    return Gelato::RequestResponse::new("Gelato::RequestResponse", $self);
 }
 
 # $self->request / $self->req - the Request object.
 func request(scalar $self) scalar {
-    return Drogo::Request::new("Drogo::Request", $self);
+    return Gelato::Request::new("Gelato::Request", $self);
 }
 
 func req(scalar $self) scalar {
-    return Drogo::Request::new("Drogo::Request", $self);
+    return Gelato::Request::new("Gelato::Request", $self);
 }
 
 # $self->response / $self->res - the Response object.
 func response(scalar $self) scalar {
-    return Drogo::Response::new("Drogo::Response", $self);
+    return Gelato::Response::new("Gelato::Response", $self);
 }
 
 func res(scalar $self) scalar {
-    return Drogo::Response::new("Drogo::Response", $self);
+    return Gelato::Response::new("Gelato::Response", $self);
 }

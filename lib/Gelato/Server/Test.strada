@@ -1,7 +1,7 @@
-package Drogo::Server::Test;
+package Gelato::Server::Test;
 version "0.27.0";
 
-# Drogo::Server::Test - bare implementation of a server's methods, for
+# Gelato::Server::Test - bare implementation of a server's methods, for
 # testing.
 #
 #   my scalar $r = MyApp->handler("uri" => "/some/path", "args" => "a=1&b=2");
@@ -18,9 +18,9 @@ version "0.27.0";
 # After a dispatch the object holds what the application produced: output,
 # status, http_header (content type) and headers_out.
 
-use Drogo::Server;
+use Gelato::Server;
 
-extends Drogo::Server;
+extends Gelato::Server;
 
 our hash %SERVER_VARIABLES = ();
 
@@ -31,7 +31,7 @@ func new(scalar $class, hash %params) scalar {
     $self{"output"}      = "";
     $self{"headers_out"} = {};
 
-    return bless(\%self, "Drogo::Server::Test");
+    return bless(\%self, "Gelato::Server::Test");
 }
 
 # variable(KEY, VALUE) sets a persistent server variable; variable(KEY)
@@ -144,7 +144,7 @@ func server_returns_object(scalar $self) int { return 1; }
 
 # Unescape an encoded uri.
 func unescape(scalar $self, scalar $string) str {
-    return Drogo::Server::uri_unescape($string);
+    return Gelato::Server::uri_unescape($string);
 }
 
 # What is returned to the caller at the end of a dispatch: the server

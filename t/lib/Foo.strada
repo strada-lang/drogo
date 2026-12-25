@@ -1,8 +1,8 @@
 package Foo;
 
 # Perl: use Drogo::Dispatch( import_drogo_methods => 1 );
-use Drogo;
-use Drogo::Dispatch (import_drogo_methods => 1);
+use Gelato;
+use Gelato::Dispatch (import_gelato_methods => 1);
 use Foo::bar;
 
 func index(scalar $self) :Index {

@@ -1,4 +1,4 @@
-# Drogo for Strada
+# Gelato
 
 A Strada port of the dispatcher of [Drogo](https://metacpan.org/dist/Drogo)
 0.27 (the Perl sources are in `Drogo-0.27.tar.gz`). A request path is
@@ -7,8 +7,8 @@ function gets an object with Drogo's request/response methods.
 
 ```strada
 package Example::App;
-use Drogo;
-use Drogo::Dispatch;
+use Gelato;
+use Gelato::Dispatch;
 
 func primary(scalar $self) :Index {                          # /
     $self->r()->print("Welcome!");
@@ -33,16 +33,16 @@ run` starts it as a sandbox on http://127.0.0.1:8090/.
 `examples/tracker-objects/` is the same application built from module
 objects (`strada -M`), so that a changed page recompiles alone. The two
 are separate projects, each with its own copy of the sources; they share
-only Drogo.
+only Gelato.
 
 ## Building an application
 
-An application's Makefile sets a few variables and includes `drogo.mk`:
+An application's Makefile sets a few variables and includes `gelato.mk`:
 
 ```make
-DROGO = /path/to/this/checkout
+GELATO = /path/to/this/checkout
 APP   = shop
-include $(DROGO)/drogo.mk
+include $(GELATO)/gelato.mk
 ```
 
 With modules in `lib/` and the entry files `app_cannoli.strada` and
@@ -50,43 +50,43 @@ With modules in `lib/` and the entry files `app_cannoli.strada` and
 Cannoli, `build/shop_http` with its own server), `make run` and
 `make clean`. Every module is compiled on its own (`strada -M`), so a
 change to one page recompiles that page and links again: about half a
-second. Drogo's own modules are compiled once into `build/lib` here
-(`make lib`, which `drogo.mk` runs) and shared by every application.
-The variables are listed at the top of `drogo.mk`;
+second. Gelato's own modules are compiled once into `build/lib` here
+(`make lib`, which `gelato.mk` runs) and shared by every application.
+The variables are listed at the top of `gelato.mk`;
 `examples/tracker-objects/Makefile` is a complete one.
 
 ## What differs from Perl
 
 | Perl | Strada |
 |---|---|
-| `use Drogo::Dispatch( auto_redirect => 1 );` | `use Drogo::Dispatch (auto_redirect => 1);` |
+| `use Drogo::Dispatch( auto_redirect => 1 );` | `use Gelato::Dispatch (auto_redirect => 1);` |
 | `sub foo :Action { ... }` | `func foo(scalar $self) :Action { ... }` (the attribute goes after the parameter list) |
 | an attribute Drogo does not know is ignored | it stops the program when it starts, naming the function |
 | `use base 'Foo';` | `extends Foo;` |
 | `$self->r->print(...)` | `$self->r()->print(...)` (`$self->r->print(...)` also works) |
 | `-name => 'a'` (cookies) | `"-name" => "a"` or `"name" => "a"` |
-| `HTTP_NOT_FOUND` | `Drogo::Guts::HTTP_NOT_FOUND()` |
-| `$SIG{__WARN__}` to catch Drogo's warnings | `Drogo::Guts::set_warn_handler(func (str $m) { ... })` |
+| `HTTP_NOT_FOUND` | `Gelato::Guts::HTTP_NOT_FOUND()` |
+| `$SIG{__WARN__}` to catch Drogo's warnings | `Gelato::Guts::set_warn_handler(func (str $m) { ... })` |
 
 The attributes are Drogo's (`Index`, `Action`, `ActionMatch`,
 `ActionRegex('...')`, `Path('...')`) and are stored as Drogo stores them
 (`index`, `action`, `action_match`, `action_regex-PATTERN`, `path-TEXT`).
 An `ActionRegex` that does not compile dies when the program starts.
-`use Drogo::Dispatch;` makes the class it is written in a dispatch class,
-which is also what gives the class Drogo's attributes. Needs a Strada with
+`use Gelato::Dispatch;` makes the class it is written in a dispatch class,
+which is also what gives the class Gelato's attributes. Needs a Strada with
 function attributes and `use` calling `import` with the using package
 (2026-12-24 or later).
 
-Write `use Drogo::Dispatch` above any `use` of the class's own subclasses
+Write `use Gelato::Dispatch` above any `use` of the class's own subclasses
 (`use Foo::bar;` in `Foo`): a subclass gets its attributes checked when
 its module is read, and by then its parent must be a dispatch class.
 
 For a class that is put together at run time the same can be done by
-hand: `Drogo::dispatch(CLASS, PARAMS)`, `Drogo::attr(CLASS, "name",
-"Action")`, `Drogo::attrs(CLASS, "a" => "Action", "b" => "ActionMatch")`.
+hand: `Gelato::dispatch(CLASS, PARAMS)`, `Gelato::attr(CLASS, "name",
+"Action")`, `Gelato::attrs(CLASS, "a" => "Action", "b" => "ActionMatch")`.
 No trailing comma is allowed before the `)` of a call.
 
-Dispatch rules, in order, as in `Drogo::Dispatcher::dig_for_dispatch`:
+Dispatch rules, in order, as in `Gelato::Dispatcher::dig_for_dispatch`:
 
 1. `mapping` replaces the class when the path starts with a mapped prefix.
 2. `/a/b/c` looks for a flagged function `c` in `Class::a::b`; an empty
@@ -105,7 +105,7 @@ normally. Flags belong to the package they are registered for; methods
 
 ### `before_action`: one guard for a whole class
 
-Not in Perl's Drogo. A dispatch class may define `before_action`; Drogo
+Not in Perl's Drogo. A dispatch class may define `before_action`; Gelato
 calls it after `init` and before every action of that class and of the
 classes below it (it is found by inheritance, so a subclass may override
 it and call `SUPER::before_action($self)`). When it returns, the action
@@ -147,14 +147,14 @@ or :Path function matched 'silver' to Guarded::vault, 'vault/silver' to Guarded
 
 It names the three usual mistakes: a function that exists but has no
 dispatch attribute, a class no module of the program defines (a missing
-`use` line), and a class that is not below one with `use Drogo::Dispatch;`.
-A class without `bad_dispatch` gets Drogo's own: a plain `404 Not Found`.
+`use` line), and a class that is not below one with `use Gelato::Dispatch;`.
+A class without `bad_dispatch` gets Gelato's own: a plain `404 Not Found`.
 (Perl's Drogo answers 500 there.)
 
 ### Sessions
 
 ```strada
-use Drogo::Dispatch (session => 1);
+use Gelato::Dispatch (session => 1);
 
 my scalar $s = $self->r()->session();
 $s->set("cart", ["pen", "ink"]);       # the browser gets its cookie now
@@ -164,7 +164,7 @@ $s->regenerate();   $s->owner("ada");  # at sign-in: new id, and whose it is
 $s->destroy();                         # sign out
 ```
 
-The browser holds only an id (cookie `drogo_session`: 48 random hex
+The browser holds only an id (cookie `gelato_session`: 48 random hex
 digits, HttpOnly, SameSite=Lax); the data is on the server. A browser
 gets an id the first time something is set, so a visitor who only reads
 has no session. What was set is saved once, when the response is sent,
@@ -178,10 +178,10 @@ sets it up. `store` is a store object, or a function that returns one
 
 | Store | Where the data is |
 |---|---|
-| `Drogo::Session::File->new(dir => "var/sessions")` | one file a session. The default (`$TMPDIR/drogo-sessions-UID`); works under every server |
-| `Drogo::Session::DBI->new(connect => FUNCTION)` | a table of a database, through Strada's DBI |
-| `Drogo::Session::Custom->new(load => ..., save => ..., remove => ...)` | whatever your three functions talk to (Redis, memcached, another library) |
-| `Drogo::Session::Memory->new()` | a hash of the process: tests, and a one-process server |
+| `Gelato::Session::File->new(dir => "var/sessions")` | one file a session. The default (`$TMPDIR/gelato-sessions-UID`); works under every server |
+| `Gelato::Session::DBI->new(connect => FUNCTION)` | a table of a database, through Strada's DBI |
+| `Gelato::Session::Custom->new(load => ..., save => ..., remove => ...)` | whatever your three functions talk to (Redis, memcached, another library) |
+| `Gelato::Session::Memory->new()` | a hash of the process: tests, and a one-process server |
 
 **With a database.** `connect` is a function that returns a DBI handle;
 it is called once in each server process, the first time a session is
@@ -190,16 +190,16 @@ workers cannot be shared). It can return the handle the application uses
 for its own tables, and the sessions are then in the same database:
 
 ```strada
-use Drogo::Session::DBI;
+use Gelato::Session::DBI;
 
 func session_store() scalar {
-    return Drogo::Session::DBI->new(connect => func () { return My::Db::handle(); });
+    return Gelato::Session::DBI->new(connect => func () { return My::Db::handle(); });
 }
 
-use Drogo::Dispatch (session => { store => \&session_store });
+use Gelato::Dispatch (session => { store => \&session_store });
 ```
 
-The table (`drogo_sessions`, or `table => "name"`; made when missing
+The table (`gelato_sessions`, or `table => "name"`; made when missing
 unless `create => 0`) is `id` (the cookie's value, the key), `data` (the
 session's data as JSON text), `expires` (epoch seconds) and `owner`. The
 owner is what `$s->owner("ada")` was given: a plain column, so that your
@@ -209,18 +209,18 @@ a person's sessions, say when the password changes) are one statement.
 The SQL is `SELECT`, `UPDATE`, `INSERT`, `DELETE` and `CREATE TABLE IF
 NOT EXISTS` with `VARCHAR`, `TEXT` and `BIGINT` columns and `?`
 placeholders, nothing that belongs to one database; it is tested on
-SQLite. Drogo itself does not load this module, so an application without
+SQLite. Gelato itself does not load this module, so an application without
 a database needs no database library.
 
-**Any other backend** is `Drogo::Session::Custom` with three functions,
+**Any other backend** is `Gelato::Session::Custom` with three functions,
 or a class of your own with the methods `load`, `save`, `remove`,
-`sweep`, `remove_owned`, `count_owned` (`lib/Drogo/Session.strada` lists
+`sweep`, `remove_owned`, `count_owned` (`lib/Gelato/Session.strada` lists
 what each gets and returns).
 
 ### Form tokens
 
 ```strada
-use Drogo::Dispatch (csrf => 1);
+use Gelato::Dispatch (csrf => 1);
 
 $self->r()->print("<form method=\"post\" action=\"/save\">" . $self->r()->csrf_field() . ...);
 ```
@@ -230,7 +230,7 @@ included. With `csrf => 1` a POST, PUT, PATCH or DELETE is answered 403,
 before `before_action` and the action, unless it carries this browser's
 token: the form field `_csrf` that `csrf_field()` writes, or the header
 `X-CSRF-Token` with `csrf_token()`. The token is a cookie only this site
-can read (`drogo_csrf`), so it needs no session. `csrf_exempt =>
+can read (`gelato_csrf`), so it needs no session. `csrf_exempt =>
 ["api/hooks"]` lists path prefixes that are not checked; a class's own
 `csrf_failed` method replaces the 403 page.
 
@@ -242,8 +242,8 @@ value, `""` when it was not sent), `is_post()`, `is_get()`,
 
 ### Routes and development mode
 
-`Drogo::routes_text("Shop")` is every path of the application and what
-answers it, one a line (`Drogo::routes` gives the list):
+`Gelato::routes_text("Shop")` is every path of the application and what
+answers it, one a line (`Gelato::routes` gives the list):
 
 ```
 /                      Shop::home          Index
@@ -252,7 +252,7 @@ answers it, one a line (`Drogo::routes` gives the list):
 /assets/...            public              files
 ```
 
-`use Drogo::Dispatch (debug => 1)` is for development: an exception is
+`use Gelato::Dispatch (debug => 1)` is for development: an exception is
 answered with a page that shows it, where it was thrown and the request
 (in place of the `error` handler), and a path with no page with what the
 dispatcher looked for and the routes (in place of `bad_dispatch`). Both
@@ -271,20 +271,20 @@ Not in Perl's Drogo; each is described in its own section below or above.
   backend.
 - `csrf => 1`: form tokens.
 - `escape_html`, `field`, `is_post`, `is_get`, `redirect`.
-- `Drogo::routes_text`, `debug => 1`, `error_trace()`.
+- `Gelato::routes_text`, `debug => 1`, `error_trace()`.
 - `static => { prefix => directory }` and `send_file(PATH)`: files of the
   project's directories, with `ETag`, byte ranges and `static_max_age`.
 - `start_stream([TYPE])`: a response sent as it is produced.
-- `set_warn_handler`: Drogo's warnings handed to a function.
-- `drogo.mk`: the build of an application from module objects.
+- `set_warn_handler`: Gelato's warnings handed to a function.
+- `gelato.mk`: the build of an application from module objects.
 
 ### Not ported
 
-- `Drogo::MultiPart` (multipart/form-data uploads). `request_part` /
+- `Gelato::MultiPart` (multipart/form-data uploads). `request_part` /
   `request_parts` are there, and a server module with a `request_parts`
   method can supply the parts.
-- `Drogo::Server::Nginx`, `Drogo::Server::PSGI`, `bin/drogo`,
-  `Drogo::LoadModules`.
+- `Gelato::Server::Nginx`, `Gelato::Server::PSGI`, `bin/gelato`,
+  `Gelato::LoadModules`.
 - `auto_import` is accepted and ignored: a compiled program already holds
   every module (`use` them).
 - `error_stack` is always empty: a Strada exception is caught after the
@@ -300,7 +300,7 @@ Not in Perl's Drogo, which leaves files to the web server. A dispatch
 class can serve directories of the project:
 
 ```strada
-use Drogo::Dispatch (static => { "assets" => "public", "favicon.ico" => "public/favicon.ico" });
+use Gelato::Dispatch (static => { "assets" => "public", "favicon.ico" => "public/favicon.ico" });
 ```
 
 `/assets/css/site.css` is then `public/css/site.css`. A key is a path
@@ -309,7 +309,7 @@ to the `root` parameter of the same line when there is one, else to the
 directory the server was started in. A request for a directory gets its
 `index.html`.
 
-- The content type comes from the file name (`Drogo::Static::set_type`
+- The content type comes from the file name (`Gelato::Static::set_type`
   adds one).
 - The response carries `Last-Modified` and an `ETag`; a request whose
   `If-None-Match` names the tag (or, without it, whose
@@ -333,12 +333,12 @@ directory the server was started in. A request for a directory gets its
 To send a file from an action: `$self->r()->send_file(PATH [, TYPE])`,
 which returns 0 when PATH is not a readable regular file. It uses PATH as
 given; for a path that comes from a request, find the file with
-`Drogo::Static::resolve(DIRECTORY, REQUESTED)`, which applies the rules
+`Gelato::Static::resolve(DIRECTORY, REQUESTED)`, which applies the rules
 above.
 
 ## Streaming
 
-An ordinary action prints into Drogo's buffer and the response goes out
+An ordinary action prints into Gelato's buffer and the response goes out
 when the action returns, as in Perl. To send a response as it is produced:
 
 ```strada
@@ -361,17 +361,17 @@ called for an action that took over the response.
 What the server object does with `print` decides whether it is really
 streamed:
 
-- **`Drogo::Server::Cannoli`**: a chunked response, one chunk per `print`,
+- **`Gelato::Server::Cannoli`**: a chunked response, one chunk per `print`,
   written to the socket in that call. `t/integration.sh` sends 200 MB
   through it and checks that the server's memory does not grow. When the
-  client has gone, `print` throws `drogo-client-gone`, which ends the
+  client has gone, `print` throws `gelato-client-gone`, which ends the
   action without calling the error handler (one "client gone" warning).
   A HEAD request gets the headers and no body. Over HTTP/2 Cannoli itself
   collects a chunked stream and sends it as one response.
-- **`Drogo::Server::HTTPServer`**: `HTTP::Server` sends every response
+- **`Gelato::Server::HTTPServer`**: `HTTP::Server` sends every response
   whole after the handler returns, so the pieces are collected in its
   response object. Fine for tests and tools, not for large responses.
-- **`Drogo::Server::Test`**: collects into `$r->{"output"}`.
+- **`Gelato::Server::Test`**: collects into `$r->{"output"}`.
 
 A buffered response is handed to a server module in one `send_buffered(TYPE,
 BODY)` call when it has that method (Cannoli and HTTP::Server then send it
@@ -382,32 +382,32 @@ with a `Content-Length`), else as `send_http_header(TYPE)` and one `print`.
 ```strada
 # Cannoli handler library:  strada --shared -L lib app.strada -o app.so
 #                           cannoli --library ./app.so
-use Drogo;
-use Drogo::Server::Cannoli;
+use Gelato;
+use Gelato::Server::Cannoli;
 use Example::App;
 
 func cannoli_dispatch(scalar $c) str {
-    return Drogo::Server::Cannoli::dispatch($c, "Example::App");
+    return Gelato::Server::Cannoli::dispatch($c, "Example::App");
 }
 ```
 
 ```strada
 # Strada's HTTP::Server
 use HTTP::Server;
-use Drogo;
-use Drogo::Server::HTTPServer;
+use Gelato;
+use Gelato::Server::HTTPServer;
 use Example::App;
 
 func main() int {
     my scalar $srv = HTTP::Server->new("Port" => 8080);
-    Drogo::Server::HTTPServer::mount($srv, "Example::App");   # all unrouted paths
+    Gelato::Server::HTTPServer::mount($srv, "Example::App");   # all unrouted paths
     $srv->run();
     return 0;
 }
 ```
 
 ```strada
-# In memory, for tests: returns the Drogo::Server::Test object
+# In memory, for tests: returns the Gelato::Server::Test object
 my scalar $r = Example::App->handler("uri" => "/foo", "args" => "stuff=1");
 say($r->{"status"} . " " . $r->{"output"});
 ```
@@ -425,22 +425,22 @@ worker mode.
 ## Layout
 
 ```
-lib/Drogo.strada                      loads the rest; Drogo::dispatch / attr / attrs for run-time classes
-lib/Drogo/Dispatcher.strada           dig_for_dispatch, handler, r / request / response
-lib/Drogo/Dispatcher/Attributes.strada  the dispatch flags, MODIFY_CODE_ATTRIBUTES
-lib/Drogo/Dispatch.strada             import / setup (use Drogo::Dispatch), local_dispatch
-lib/Drogo/Guts.strada                 request lifecycle and the r() methods
-lib/Drogo/{Request,Response,RequestResponse,Cookie}.strada
-lib/Drogo/Static.strada               files of the project's directories (static => ...), content types
-lib/Drogo/Session.strada              sessions; Session/{File,DBI,Custom,Memory}.strada are the stores
-lib/Drogo/Routes.strada               the list of routes
-lib/Drogo/Debug.strada                the pages of development mode
-lib/Drogo/Server.strada               base class for server modules
-lib/Drogo/Server/{Test,Cannoli,HTTPServer}.strada
+lib/Gelato.strada                      loads the rest; Gelato::dispatch / attr / attrs for run-time classes
+lib/Gelato/Dispatcher.strada           dig_for_dispatch, handler, r / request / response
+lib/Gelato/Dispatcher/Attributes.strada  the dispatch flags, MODIFY_CODE_ATTRIBUTES
+lib/Gelato/Dispatch.strada             import / setup (use Gelato::Dispatch), local_dispatch
+lib/Gelato/Guts.strada                 request lifecycle and the r() methods
+lib/Gelato/{Request,Response,RequestResponse,Cookie}.strada
+lib/Gelato/Static.strada               files of the project's directories (static => ...), content types
+lib/Gelato/Session.strada              sessions; Session/{File,DBI,Custom,Memory}.strada are the stores
+lib/Gelato/Routes.strada               the list of routes
+lib/Gelato/Debug.strada                the pages of development mode
+lib/Gelato/Server.strada               base class for server modules
+lib/Gelato/Server/{Test,Cannoli,HTTPServer}.strada
 t/*.strada, t/lib/                    Drogo's own tests and test apps, ported
 t/integration.sh                      the test app under Cannoli (.so) and HTTP::Server
-drogo.mk                              include for an application's Makefile (module objects, run, clean)
-mk/modules.mk                         the object build of one tree of modules, used by drogo.mk and `make lib`
+gelato.mk                              include for an application's Makefile (module objects, run, clean)
+mk/modules.mk                         the object build of one tree of modules, used by gelato.mk and `make lib`
 examples/                             the synopsis app, for both servers
 examples/tracker/                     a whole application: ten modules, accounts in SQLite, its own Makefile, `make run`
 examples/tracker-objects/             the same application, its own copy, built from module objects (strada -M)

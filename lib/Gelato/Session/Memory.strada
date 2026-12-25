@@ -1,15 +1,15 @@
-package Drogo::Session::Memory;
+package Gelato::Session::Memory;
 version "0.27.0";
 
-# Drogo::Session::Memory - sessions in a hash of the process. For tests
+# Gelato::Session::Memory - sessions in a hash of the process. For tests
 # and for a server that is one process (HTTP::Server). Under a server
 # with several worker processes (Cannoli) each would have its own, and a
 # browser would seem to be signed in on one request and not on the next.
 #
-#   Drogo::Session::Memory->new()
+#   Gelato::Session::Memory->new()
 
 func new(scalar $class) scalar {
-    return bless({ "rows" => {} }, "Drogo::Session::Memory");
+    return bless({ "rows" => {} }, "Gelato::Session::Memory");
 }
 
 # Stored values are copies, as they would be in any other store.

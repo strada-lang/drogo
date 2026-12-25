@@ -1,7 +1,7 @@
-package Drogo::Guts;
+package Gelato::Guts;
 version "0.27.0";
 
-# Drogo::Guts - shared components used by the framework.
+# Gelato::Guts - shared components used by the framework.
 #
 # A port of Drogo::Guts (Drogo 0.27, Perl). It owns the per-request state
 # (output buffer, headers, status, parameters), runs the request lifecycle
@@ -11,13 +11,13 @@ version "0.27.0";
 # The state is process-global, as in Drogo: one request at a time per
 # process.
 
-use Drogo::Cookie;
-use Drogo::Static;
-use Drogo::Debug;
-use Drogo::Session;
+use Gelato::Cookie;
+use Gelato::Static;
+use Gelato::Debug;
+use Gelato::Session;
 
 # --- status codes -------------------------------------------------------
-# Perl's `use constant` exports become functions: Drogo::Guts::HTTP_OK().
+# Perl's `use constant` exports become functions: Gelato::Guts::HTTP_OK().
 
 func OK() int                            { return 0; }
 func DECLINED() int                      { return -5; }
@@ -65,7 +65,7 @@ our array @error_stack = ();
 our scalar $die_error = undef;
 
 # Why the last path found no page ("" when it found one): set by
-# Drogo::Dispatch, read with $self->r()->dispatch_error().
+# Gelato::Dispatch, read with $self->r()->dispatch_error().
 our str $dispatch_note = "";
 
 # Set by _run_guarded: 1 when the block it ran ended with detach().
@@ -74,7 +74,7 @@ our int $run_detached = 0;
 # Where the exception that aborted the request was thrown.
 our str $die_trace = "";
 
-# The parameters of the dispatch class's `use Drogo::Dispatch (...)` line
+# The parameters of the dispatch class's `use Gelato::Dispatch (...)` line
 # for the request being handled (csrf, debug, mapping, static, class).
 our hash %options = ();
 
@@ -94,7 +94,7 @@ func option(scalar $self, str $name) scalar {
 # $SIG{__WARN__}; here a handler can be installed instead.
 our scalar $warn_handler = undef;
 
-# Drogo::Guts::set_warn_handler(func (str $message) { ... }) - receive the
+# Gelato::Guts::set_warn_handler(func (str $message) { ... }) - receive the
 # framework's warnings (uncaught exceptions, missing handlers) instead of
 # having them printed to STDERR. Pass undef to restore the default.
 func set_warn_handler(scalar $handler) void {
@@ -111,7 +111,7 @@ func _warn(str $message) void {
 
 # --- dispatch ---------------------------------------------------------------
 
-# Drogo::Guts::dispatch($r, class => ..., method => ..., ...)
+# Gelato::Guts::dispatch($r, class => ..., method => ..., ...)
 #
 # $r is the server object. Parameters: class, method, error, bless,
 # base_class, dispatch_url, post_args.
@@ -137,7 +137,7 @@ func dispatch(scalar $r, hash %params) scalar {
     $request_meta_data{"post_args"}    = $post_args;
     $request_meta_data{"server_class"} = ref($r);
 
-    Drogo::Guts::_store_request_meta_data($r);
+    Gelato::Guts::_store_request_meta_data($r);
 
     if ($request_meta_data{"call_method"} ne "error") {
         @error_stack = ();
@@ -146,20 +146,20 @@ func dispatch(scalar $r, hash %params) scalar {
 
     if (!$error && $r->can("process_request_method")) {
         my scalar $body_handler = func (scalar $rr) {
-            return Drogo::Guts::handle_request_body($rr);
+            return Gelato::Guts::handle_request_body($rr);
         };
         if ($r->process_request_method($body_handler)) {
-            return $r->server_return(Drogo::Guts::OK());
+            return $r->server_return(Gelato::Guts::OK());
         }
     }
 
-    return Drogo::Guts::init_dispatcher($r);
+    return Gelato::Guts::init_dispatcher($r);
 }
 
 # Release what the request held: uploaded files of multipart requests.
 func cleanup(scalar $r = undef) void {
     # what a streaming action set in its session after the headers went
-    Drogo::Guts::_session_flush();
+    Gelato::Guts::_session_flush();
 
     my scalar $parts = $request_data{"request_parts"};
     if ($parts) {
@@ -188,7 +188,7 @@ func set_server(scalar $self, scalar $server) void {
 
 # $self->uri - the uri.
 func uri(scalar $self = undef) scalar {
-    return Drogo::Guts::server()->uri();
+    return Gelato::Guts::server()->uri();
 }
 
 # $self->module_url - the url associated with the module.
@@ -200,30 +200,30 @@ func module_url(scalar $self = undef) str {
 
 # $self->filename - the path filename.
 func filename(scalar $self = undef) scalar {
-    return Drogo::Guts::server()->filename();
+    return Gelato::Guts::server()->filename();
 }
 
 # $self->request_method - the request method.
 func request_method(scalar $self = undef) scalar {
-    return Drogo::Guts::server()->request_method();
+    return Gelato::Guts::server()->request_method();
 }
 
 # $self->remote_addr - the remote address.
 func remote_addr(scalar $self = undef) scalar {
-    return Drogo::Guts::server()->remote_addr();
+    return Gelato::Guts::server()->remote_addr();
 }
 
 # $self->header_in("Name") - value of a request header.
 func header_in(scalar $self, scalar $what) scalar {
-    return Drogo::Guts::server()->header_in($what);
+    return Gelato::Guts::server()->header_in($what);
 }
 
 func rflush(scalar $self = undef) scalar {
-    return Drogo::Guts::server()->rflush();
+    return Gelato::Guts::server()->rflush();
 }
 
 func flush(scalar $self = undef) scalar {
-    return Drogo::Guts::rflush();
+    return Gelato::Guts::rflush();
 }
 
 # $self->print(...) - output via http (buffered until the action is done).
@@ -253,26 +253,26 @@ func print(scalar $self, ...@list) int {
 # Sends the status and the headers set so far (header_set, header_add,
 # cookies; the content type given here or set with header()), then turns
 # buffering off: every later print() goes straight to the server object,
-# which writes it to the client (Drogo::Server::Cannoli: one chunk of a
+# which writes it to the client (Gelato::Server::Cannoli: one chunk of a
 # chunked response per print). Nothing of the body is kept in memory.
 # Anything printed before start_stream is sent first.
 #
-# When the client goes away the server module throws; Drogo ends the
+# When the client goes away the server module throws; Gelato ends the
 # action quietly at that print.
 func start_stream(scalar $self = undef, scalar $content_type = undef) void {
     return if $request_data{"streaming"};
 
-    Drogo::Guts::header_set(undef, "Content-Type", $content_type)
+    Gelato::Guts::header_set(undef, "Content-Type", $content_type)
         if (defined($content_type) && length($content_type));
 
     # what the session changed so far, and its cookie, before the headers
-    Drogo::Guts::_session_flush();
+    Gelato::Guts::_session_flush();
 
     # the action has the response from here on
-    Drogo::Guts::dispatching(undef, 0);
+    Gelato::Guts::dispatching(undef, 0);
 
-    my scalar $server = Drogo::Guts::server();
-    Drogo::Guts::_send_headers($server);
+    my scalar $server = Gelato::Guts::server();
+    Gelato::Guts::_send_headers($server);
     $server->send_http_header($request_data{"headers"}->{"Content-Type"});
 
     my str $pending = "" . ($request_data{"output"} // "");
@@ -298,7 +298,7 @@ func start_stream(scalar $self = undef, scalar $content_type = undef) void {
 # whole in memory.
 #
 # PATH is used as given: for a path that comes from a request, find the
-# file with Drogo::Static::resolve(DIRECTORY, REQUESTED), which refuses
+# file with Gelato::Static::resolve(DIRECTORY, REQUESTED), which refuses
 # what leads out of the directory.
 func send_file(scalar $self, scalar $path, scalar $content_type = undef) int {
     return 0 unless defined($path);
@@ -314,27 +314,27 @@ func send_file(scalar $self, scalar $path, scalar $content_type = undef) int {
 
     my int $size = int($st->{"size"});
     my str $type = (defined($content_type) && length($content_type))
-        ? "" . $content_type : Drogo::Static::content_type($file);
-    my str $modified = Drogo::Static::http_date(int($st->{"mtime"}));
-    my str $etag     = Drogo::Static::etag($size, int($st->{"mtime"}));
+        ? "" . $content_type : Gelato::Static::content_type($file);
+    my str $modified = Gelato::Static::http_date(int($st->{"mtime"}));
+    my str $etag     = Gelato::Static::etag($size, int($st->{"mtime"}));
 
-    Drogo::Guts::header_set(undef, "Content-Type", $type);
-    Drogo::Guts::header_set(undef, "Last-Modified", $modified);
-    Drogo::Guts::header_set(undef, "ETag", $etag);
-    Drogo::Guts::header_set(undef, "Accept-Ranges", "bytes");
+    Gelato::Guts::header_set(undef, "Content-Type", $type);
+    Gelato::Guts::header_set(undef, "Last-Modified", $modified);
+    Gelato::Guts::header_set(undef, "ETag", $etag);
+    Gelato::Guts::header_set(undef, "Accept-Ranges", "bytes");
 
     # not modified
-    my scalar $none_match = Drogo::Guts::header_in(undef, "If-None-Match");
-    my scalar $since      = Drogo::Guts::header_in(undef, "If-Modified-Since");
+    my scalar $none_match = Gelato::Guts::header_in(undef, "If-None-Match");
+    my scalar $since      = Gelato::Guts::header_in(undef, "If-Modified-Since");
     my int $fresh = 0;
     if (defined($none_match) && length("" . $none_match)) {
-        $fresh = Drogo::Guts::_etag_listed("" . $none_match, $etag);
+        $fresh = Gelato::Guts::_etag_listed("" . $none_match, $etag);
     } elsif (defined($since) && "" . $since eq $modified) {
         $fresh = 1;
     }
     if ($fresh) {
         core::close($fh);
-        Drogo::Guts::status(undef, 304);
+        Gelato::Guts::status(undef, 304);
         return 1;
     }
 
@@ -342,8 +342,8 @@ func send_file(scalar $self, scalar $path, scalar $content_type = undef) int {
     my int $first = 0;
     my int $count = $size;
 
-    my scalar $range = Drogo::Static::byte_range(Drogo::Guts::header_in(undef, "Range"), $size);
-    my scalar $if_range = Drogo::Guts::header_in(undef, "If-Range");
+    my scalar $range = Gelato::Static::byte_range(Gelato::Guts::header_in(undef, "Range"), $size);
+    my scalar $if_range = Gelato::Guts::header_in(undef, "If-Range");
     if (defined($range) && defined($if_range) && length("" . $if_range)) {
         $range = undef unless ("" . $if_range eq $etag || "" . $if_range eq $modified);
     }
@@ -351,32 +351,32 @@ func send_file(scalar $self, scalar $path, scalar $content_type = undef) int {
     if (defined($range)) {
         if ($range->[0] < 0) {
             core::close($fh);
-            Drogo::Guts::header_set(undef, "Content-Range", "bytes */" . $size);
-            Drogo::Guts::status(undef, 416);
+            Gelato::Guts::header_set(undef, "Content-Range", "bytes */" . $size);
+            Gelato::Guts::status(undef, 416);
             return 1;
         }
         $first = $range->[0];
         $count = $range->[1] - $range->[0] + 1;
-        Drogo::Guts::header_set(undef, "Content-Range",
+        Gelato::Guts::header_set(undef, "Content-Range",
             "bytes " . $range->[0] . "-" . $range->[1] . "/" . $size);
-        Drogo::Guts::status(undef, 206);
+        Gelato::Guts::status(undef, 206);
         core::seek($fh, $first, 0);
     }
 
     if ($count <= 262144) {
         my str $data = $count > 0 ? core::fread($fh, $count) : "";
         core::close($fh);
-        Drogo::Guts::print(undef, $data);
+        Gelato::Guts::print(undef, $data);
         return 1;
     }
 
-    Drogo::Guts::start_stream(undef, $type);
+    Gelato::Guts::start_stream(undef, $type);
     my int $left = $count;
     while ($left > 0) {
         my str $piece = core::fread($fh, $left > 65536 ? 65536 : $left);
         my int $got = core::byte_length($piece);
         last unless $got;
-        Drogo::Guts::print(undef, $piece);
+        Gelato::Guts::print(undef, $piece);
         $left = $left - $got;
     }
     core::close($fh);
@@ -407,7 +407,7 @@ func streaming(scalar $self = undef) int {
 func _send_headers(scalar $server) void {
     my scalar $headers = $request_data{"headers"};
 
-    $server->status(Drogo::Guts::status());
+    $server->status(Gelato::Guts::status());
 
     foreach my str $name (sort(keys(%{$headers}))) {
         next if $name eq "Content-Type";
@@ -424,7 +424,7 @@ func _send_headers(scalar $server) void {
     }
 }
 
-# $self->auto_header - true when Drogo sends the headers itself;
+# $self->auto_header - true when Gelato sends the headers itself;
 # auto_header(0) turns that off, auto_header(1) back on.
 func auto_header(scalar $self = undef, scalar $arg = undef) int {
     if (defined($arg)) {
@@ -437,7 +437,7 @@ func auto_header(scalar $self = undef, scalar $arg = undef) int {
     return exists($request_data{"disable_auto_header"}) ? 0 : 1;
 }
 
-# $self->dispatching - true while Drogo is handling the response;
+# $self->dispatching - true while Gelato is handling the response;
 # dispatching(0) hands the response to the action (streaming).
 func dispatching(scalar $self = undef, scalar $arg = undef) int {
     if (defined($arg)) {
@@ -474,7 +474,7 @@ func header_add(scalar $self, scalar $key, scalar $value) void {
 
 # $self->header("text/plain") - set the content type.
 func header(scalar $self, scalar $value) void {
-    Drogo::Guts::header_set(undef, "Content-Type", $value);
+    Gelato::Guts::header_set(undef, "Content-Type", $value);
 }
 
 # $self->headers - hashref of response headers.
@@ -484,7 +484,7 @@ func headers(scalar $self = undef) scalar {
 
 # $self->location("url") - redirect (sets the Location header).
 func location(scalar $self, scalar $url) void {
-    Drogo::Guts::header_set(undef, "Location", $url);
+    Gelato::Guts::header_set(undef, "Location", $url);
 }
 
 # $self->status(404) sets the output status; without an argument returns it.
@@ -532,8 +532,8 @@ func _parsed_args() scalar {
             $value = "" unless defined($value);
 
             push(@pairs, [
-                Drogo::Guts::unescape(undef, $key),
-                Drogo::Guts::unescape(undef, $value)
+                Gelato::Guts::unescape(undef, $key),
+                Gelato::Guts::unescape(undef, $value)
             ]);
         }
     }
@@ -564,7 +564,7 @@ func param(scalar $self = undef, scalar $lookup_key = undef) {
             }
         }
     } else {
-        foreach my scalar $pair (@{ Drogo::Guts::_parsed_args() }) {
+        foreach my scalar $pair (@{ Gelato::Guts::_parsed_args() }) {
             my str $key   = $pair->[0];
             my str $value = $pair->[1];
 
@@ -586,12 +586,12 @@ func param(scalar $self = undef, scalar $lookup_key = undef) {
 # array reference of its values.
 func param_hash(scalar $self = undef) scalar {
     my hash %param_hash = ();
-    my array @names = Drogo::Guts::param();
+    my array @names = Gelato::Guts::param();
 
     foreach my str $key (@names) {
         next if exists($param_hash{$key});
 
-        my array @params = Drogo::Guts::param(undef, $key);
+        my array @params = Gelato::Guts::param(undef, $key);
 
         if (scalar(@params) == 1) {
             $param_hash{$key} = $params[0];
@@ -635,7 +635,7 @@ func post_args(scalar $self = undef) {
 
 func handle_request_body(scalar $r) scalar {
     # reinflate the dispatch data kept on the server object
-    Drogo::Guts::_inflate_request_meta_data($r);
+    Gelato::Guts::_inflate_request_meta_data($r);
 
     my scalar $request_body = $r->request_body();
     $request_body = "" unless defined($request_body);
@@ -648,12 +648,12 @@ func handle_request_body(scalar $r) scalar {
     {
         $params{"args"} = $request_body;
     } elsif (substr($request_body, 0, 1) eq "-" && $r->can("request_parts")) {
-        # multi-part data: Drogo::MultiPart is not ported; a server that
+        # multi-part data: Gelato::MultiPart is not ported; a server that
         # has parsed the parts itself supplies them
         $params{"request_parts"} = $r->request_parts();
     }
 
-    return Drogo::Guts::init_dispatcher($r, %params);
+    return Gelato::Guts::init_dispatcher($r, %params);
 }
 
 # (Re)set the per-request output state. Called once when a dispatch
@@ -685,7 +685,7 @@ func _run_guarded(scalar $code) int {
     try {
         $code->();
     } catch ($e) {
-        if (ref($e) eq "" && $e eq "drogo-exit\n") {
+        if (ref($e) eq "" && $e eq "gelato-exit\n") {
             $run_detached = 1;
             return 1;
         }
@@ -694,12 +694,12 @@ func _run_guarded(scalar $code) int {
         # module. Nothing more can be sent and it is not an application
         # error: end the block as a normal exit.
         # (format_error says so once and leaves the recorded error alone.)
-        if (Drogo::Guts::client_gone_error($e)) {
-            Drogo::Guts::format_error($e);
+        if (Gelato::Guts::client_gone_error($e)) {
+            Gelato::Guts::format_error($e);
             return 1;
         }
 
-        Drogo::Guts::format_error($e);
+        Gelato::Guts::format_error($e);
         return 0;
     }
 
@@ -714,17 +714,17 @@ func _client_gone() int {
 # Send the headers and the buffered output, unless the application has
 # taken over the response or the client has gone.
 func _send_response() void {
-    Drogo::Guts::_session_flush();
+    Gelato::Guts::_session_flush();
 
-    return unless (Drogo::Guts::auto_header() && Drogo::Guts::dispatching());
-    return if Drogo::Guts::_client_gone();
+    return unless (Gelato::Guts::auto_header() && Gelato::Guts::dispatching());
+    return if Gelato::Guts::_client_gone();
 
     try {
-        Drogo::Guts::process_auto_header();
+        Gelato::Guts::process_auto_header();
     } catch ($e) {
-        die($e) unless Drogo::Guts::client_gone_error($e);
+        die($e) unless Gelato::Guts::client_gone_error($e);
 
-        Drogo::Guts::_warn("Drogo: client gone before the response was written\n")
+        Gelato::Guts::_warn("Gelato: client gone before the response was written\n")
             unless $request_data{"client_gone"};
         $request_data{"client_gone"} = 1;
     }
@@ -733,12 +733,12 @@ func _send_response() void {
 # Finish a request: send headers and buffered output, run internal
 # cleanup and hand control back to the server.
 func _finish_request(scalar $r) scalar {
-    Drogo::Guts::_send_response();
+    Gelato::Guts::_send_response();
 
-    Drogo::Guts::cleanup($r);
+    Gelato::Guts::cleanup($r);
     $r->cleanup();
 
-    return $r->server_return(Drogo::Guts::OK());
+    return $r->server_return(Gelato::Guts::OK());
 }
 
 # The application's init or action threw: reset the response and run the
@@ -748,45 +748,45 @@ func _dispatch_to_error_handler(scalar $r, scalar $params, scalar $self,
 {
     if ($method eq "error") {
         # you've got an error in your error handler
-        Drogo::Guts::_warn("Error in error handler... (" . $class . "::error)\n");
-        return Drogo::Guts::init_error(undef, $r, $sub_call);
+        Gelato::Guts::_warn("Error in error handler... (" . $class . "::error)\n");
+        return Gelato::Guts::init_error(undef, $r, $sub_call);
     }
 
     # development mode: show the exception, not the application's page
     if ($options{"debug"}) {
-        Drogo::Guts::_reset_request_data($r, $params);
-        Drogo::Guts::status(undef, 500);
-        Drogo::Guts::header(undef, "text/html; charset=utf-8");
-        Drogo::Guts::print(undef, Drogo::Debug::error_page({
+        Gelato::Guts::_reset_request_data($r, $params);
+        Gelato::Guts::status(undef, 500);
+        Gelato::Guts::header(undef, "text/html; charset=utf-8");
+        Gelato::Guts::print(undef, Gelato::Debug::error_page({
             "error"          => $die_error,
             "trace"          => $die_trace,
             "class"          => $class,
             "method"         => $method,
-            "uri"            => Drogo::Guts::uri(),
-            "request_method" => Drogo::Guts::request_method(),
-            "args"           => Drogo::Guts::args()
+            "uri"            => Gelato::Guts::uri(),
+            "request_method" => Gelato::Guts::request_method(),
+            "args"           => Gelato::Guts::args()
         }));
-        return Drogo::Guts::_finish_request($r);
+        return Gelato::Guts::_finish_request($r);
     }
 
     unless (UNIVERSAL::can($init_class, "error")) {
-        Drogo::Guts::_warn("No error handler defined in " . $init_class . "\n");
-        return Drogo::Guts::init_error(undef, $r, $sub_call);
+        Gelato::Guts::_warn("No error handler defined in " . $init_class . "\n");
+        return Gelato::Guts::init_error(undef, $r, $sub_call);
     }
 
-    Drogo::Guts::_reset_request_data($r, $params);
+    Gelato::Guts::_reset_request_data($r, $params);
 
-    my int $ok = Drogo::Guts::_run_guarded(func () {
+    my int $ok = Gelato::Guts::_run_guarded(func () {
         $self->error();
     });
 
     unless ($ok) {
         # you've got an error in your error handler
-        Drogo::Guts::_warn("Error in error handler... (" . $init_class . "::error)\n");
-        return Drogo::Guts::init_error(undef, $r, $init_class . "::error");
+        Gelato::Guts::_warn("Error in error handler... (" . $init_class . "::error)\n");
+        return Gelato::Guts::init_error(undef, $r, $init_class . "::error");
     }
 
-    return Drogo::Guts::_finish_request($r);
+    return Gelato::Guts::_finish_request($r);
 }
 
 func init_dispatcher(scalar $r, hash %params) scalar {
@@ -795,37 +795,37 @@ func init_dispatcher(scalar $r, hash %params) scalar {
     %request_data = ();
     $request_data{"begin_time"} = core::hires_time();
     $request_data{"post_args"}  = $post_args;
-    Drogo::Guts::_reset_request_data($r, \%params);
+    Gelato::Guts::_reset_request_data($r, \%params);
 
     my str $class      = "" . ($request_meta_data{"call_class"} // "");
     my str $base_class = "" . ($request_meta_data{"base_class"} // "");
     my str $method     = "" . ($request_meta_data{"call_method"} // "");
 
-    # The object the action runs on. Drogo can also call the sub with an
+    # The object the action runs on. Gelato can also call the sub with an
     # unblessed-into-the-class object (bless => 0); Strada has no call by
     # sub name, so the object is always of the dispatched class.
     my scalar $self = bless({}, $class);
 
     my str $sub_call = $class . "::" . $method;
 
-    return Drogo::Guts::init_error(undef, $r, $sub_call,
-        Drogo::Guts::_missing_method_reason($class, $method))
+    return Gelato::Guts::init_error(undef, $r, $sub_call,
+        Gelato::Guts::_missing_method_reason($class, $method))
         unless UNIVERSAL::can($class, $method);
 
     my str $init_class = $base_class || $class;
 
     # pre-run sub, if defined
     if (UNIVERSAL::can($init_class, "init") && $method ne "error") {
-        my int $init_ok = Drogo::Guts::_run_guarded(func () {
+        my int $init_ok = Gelato::Guts::_run_guarded(func () {
             $self->init();
         });
 
-        return Drogo::Guts::_dispatch_to_error_handler(
+        return Gelato::Guts::_dispatch_to_error_handler(
             $r, \%params, $self, $class, $init_class, $method, $sub_call
         ) unless $init_ok;
     }
 
-    if (Drogo::Guts::dispatching()) {
+    if (Gelato::Guts::dispatching()) {
         my scalar $error = $request_meta_data{"error"};
         my array @args = ();
         push(@args, $error) if $error;
@@ -840,10 +840,10 @@ func init_dispatcher(scalar $r, hash %params) scalar {
         # development mode: a path with no page gets what was looked for
         # and the routes, not the application's bad_dispatch
         if ($method eq "bad_dispatch" && $options{"debug"}) {
-            Drogo::Guts::status(undef, 404);
-            Drogo::Guts::header(undef, "text/html; charset=utf-8");
-            Drogo::Guts::print(undef, Drogo::Debug::not_found_page(
-                "" . Drogo::Guts::uri(), $dispatch_note, "" . ($options{"class"} // $init_class),
+            Gelato::Guts::status(undef, 404);
+            Gelato::Guts::header(undef, "text/html; charset=utf-8");
+            Gelato::Guts::print(undef, Gelato::Debug::not_found_page(
+                "" . Gelato::Guts::uri(), $dispatch_note, "" . ($options{"class"} // $init_class),
                 $options{"mapping"}, $options{"static"}));
             $skip_action = 1;
         }
@@ -852,24 +852,24 @@ func init_dispatcher(scalar $r, hash %params) scalar {
         # token. Checked after init (which knows who is asking) and before
         # before_action and the action.
         if (!$skip_action && $options{"csrf"} && $method ne "error" && $method ne "bad_dispatch"
-            && !Drogo::Guts::csrf_ok())
+            && !Gelato::Guts::csrf_ok())
         {
-            Drogo::Guts::_warn("Drogo: " . Drogo::Guts::request_method() . " " . Drogo::Guts::uri()
+            Gelato::Guts::_warn("Gelato: " . Gelato::Guts::request_method() . " " . Gelato::Guts::uri()
                 . " refused: no form token, or not the one of this browser\n");
 
             my int $refused_ok = 1;
             if (UNIVERSAL::can($class, "csrf_failed")) {
-                $refused_ok = Drogo::Guts::_run_guarded(func () {
+                $refused_ok = Gelato::Guts::_run_guarded(func () {
                     $self->csrf_failed();
                 });
             } else {
-                Drogo::Guts::status(undef, 403);
-                Drogo::Guts::header(undef, "text/plain; charset=utf-8");
-                Drogo::Guts::print(undef, "Forbidden: the form token is missing or wrong. "
+                Gelato::Guts::status(undef, 403);
+                Gelato::Guts::header(undef, "text/plain; charset=utf-8");
+                Gelato::Guts::print(undef, "Forbidden: the form token is missing or wrong. "
                     . "Load the page again and resend the form.\n");
             }
 
-            return Drogo::Guts::_dispatch_to_error_handler(
+            return Gelato::Guts::_dispatch_to_error_handler(
                 $r, \%params, $self, $class, $init_class, $method, $sub_call
             ) unless $refused_ok;
 
@@ -878,13 +878,13 @@ func init_dispatcher(scalar $r, hash %params) scalar {
 
         if (!$skip_action && $method ne "error" && $method ne "bad_dispatch"
             && UNIVERSAL::can($class, "before_action")
-            && !Drogo::Guts::_client_gone())
+            && !Gelato::Guts::_client_gone())
         {
-            my int $before_ok = Drogo::Guts::_run_guarded(func () {
+            my int $before_ok = Gelato::Guts::_run_guarded(func () {
                 $self->before_action();
             });
 
-            return Drogo::Guts::_dispatch_to_error_handler(
+            return Gelato::Guts::_dispatch_to_error_handler(
                 $r, \%params, $self, $class, $init_class, $method, $sub_call
             ) unless $before_ok;
 
@@ -894,24 +894,24 @@ func init_dispatcher(scalar $r, hash %params) scalar {
         # the client went away during init: skip the action, but still run
         # the post-run cleanup below
         my int $ok = 1;
-        unless ($skip_action || Drogo::Guts::_client_gone()) {
-            $ok = Drogo::Guts::_run_guarded(func () {
+        unless ($skip_action || Gelato::Guts::_client_gone()) {
+            $ok = Gelato::Guts::_run_guarded(func () {
                 $self->$method(@args);
             });
         }
 
-        return Drogo::Guts::_dispatch_to_error_handler(
+        return Gelato::Guts::_dispatch_to_error_handler(
             $r, \%params, $self, $class, $init_class, $method, $sub_call
         ) unless $ok;
 
         # process all data
-        Drogo::Guts::_send_response();
+        Gelato::Guts::_send_response();
 
         # post-run sub, if defined
         if (UNIVERSAL::can($init_class, "cleanup") && $method ne "error"
-            && Drogo::Guts::dispatching())
+            && Gelato::Guts::dispatching())
         {
-            Drogo::Guts::_run_guarded(func () {
+            Gelato::Guts::_run_guarded(func () {
                 $self->cleanup();
             });
         }
@@ -919,27 +919,27 @@ func init_dispatcher(scalar $r, hash %params) scalar {
 
     $self = undef;
 
-    # cleanup drogo internals from dispatch
-    Drogo::Guts::cleanup($r);
+    # cleanup gelato internals from dispatch
+    Gelato::Guts::cleanup($r);
     $r->cleanup();
 
-    return $r->server_return(Drogo::Guts::OK());
+    return $r->server_return(Gelato::Guts::OK());
 }
 
 # --- sessions (session => 1) -------------------------------------------
 
-# $self->session - this browser's session (Drogo::Session): data kept on
+# $self->session - this browser's session (Gelato::Session): data kept on
 # the server between its requests.
 func session(scalar $self = undef) scalar {
     unless (defined($request_data{"session"})) {
         my scalar $cfg = $options{"session"};
-        die("sessions are not switched on: use Drogo::Dispatch (session => 1)\n") unless $cfg;
+        die("sessions are not switched on: use Gelato::Dispatch (session => 1)\n") unless $cfg;
 
-        my str $name = Drogo::Guts::_session_cookie_name();
-        my hash %cookies = Drogo::Guts::cookie(undef)->read();
+        my str $name = Gelato::Guts::_session_cookie_name();
+        my hash %cookies = Gelato::Guts::cookie(undef)->read();
         my scalar $sent = exists($cookies{$name}) ? $cookies{$name}->value() : undef;
 
-        $request_data{"session"} = Drogo::Session::start($cfg, $sent);
+        $request_data{"session"} = Gelato::Session::start($cfg, $sent);
     }
     return $request_data{"session"};
 }
@@ -947,7 +947,7 @@ func session(scalar $self = undef) scalar {
 func _session_cookie_name() str {
     my scalar $cfg = $options{"session"};
     return "" . $cfg->{"cookie"} if (ref($cfg) eq "HASH" && defined($cfg->{"cookie"}));
-    return "drogo_session";
+    return "gelato_session";
 }
 
 # Save the session if the request used and changed it, and set or clear
@@ -959,14 +959,14 @@ func _session_flush() void {
     try {
         $session->commit();
     } catch ($e) {
-        Drogo::Guts::_warn("Drogo: the session was not saved: " . $e . "\n");
+        Gelato::Guts::_warn("Gelato: the session was not saved: " . $e . "\n");
     }
 
     my str $action = $session->take_cookie_action();
     return if $action eq "";
 
     if ($request_data{"streaming"}) {
-        Drogo::Guts::_warn("Drogo: a session was started or ended after start_stream: "
+        Gelato::Guts::_warn("Gelato: a session was started or ended after start_stream: "
             . "its cookie could not be sent\n");
         return;
     }
@@ -975,8 +975,8 @@ func _session_flush() void {
     my int $secure = (ref($cfg) eq "HASH" && $cfg->{"secure"}) ? 1 : 0;
 
     if ($action eq "set") {
-        Drogo::Guts::cookie(undef)->set(
-            "-name"     => Drogo::Guts::_session_cookie_name(),
+        Gelato::Guts::cookie(undef)->set(
+            "-name"     => Gelato::Guts::_session_cookie_name(),
             "-value"    => $session->id(),
             "-path"     => "/",
             "-expires"  => "+" . $session->ttl() . "s",
@@ -985,8 +985,8 @@ func _session_flush() void {
             "-secure"   => $secure
         );
     } else {
-        Drogo::Guts::cookie(undef)->set(
-            "-name"     => Drogo::Guts::_session_cookie_name(),
+        Gelato::Guts::cookie(undef)->set(
+            "-name"     => Gelato::Guts::_session_cookie_name(),
             "-value"    => "",
             "-path"     => "/",
             "-expires"  => "-1d",
@@ -1002,7 +1002,7 @@ func _session_flush() void {
 # Another site can make a visitor's browser send a form to this one, and
 # the browser adds this site's cookies. What the other site cannot do is
 # read them. So every form carries the value of a cookie only this site
-# can read (drogo_csrf), and a request that changes something is refused
+# can read (gelato_csrf), and a request that changes something is refused
 # unless the two agree.
 
 # $self->csrf_token - this browser's token (32 hex digits). Makes one and
@@ -1010,11 +1010,11 @@ func _session_flush() void {
 func csrf_token(scalar $self = undef) str {
     return "" . $request_data{"csrf_token"} if defined($request_data{"csrf_token"});
 
-    my str $token = Drogo::Guts::_csrf_cookie();
+    my str $token = Gelato::Guts::_csrf_cookie();
     if ($token eq "") {
         $token = core::random_bytes_hex(16);
-        Drogo::Guts::cookie(undef)->set(
-            "-name"     => "drogo_csrf",
+        Gelato::Guts::cookie(undef)->set(
+            "-name"     => "gelato_csrf",
             "-value"    => $token,
             "-path"     => "/",
             "-httponly" => 1,
@@ -1028,15 +1028,15 @@ func csrf_token(scalar $self = undef) str {
 
 # $self->csrf_field - the hidden input to put inside every POST form.
 func csrf_field(scalar $self = undef) str {
-    return "<input type=\"hidden\" name=\"_csrf\" value=\"" . Drogo::Guts::csrf_token() . "\">";
+    return "<input type=\"hidden\" name=\"_csrf\" value=\"" . Gelato::Guts::csrf_token() . "\">";
 }
 
 # The token the browser sent as a cookie, or "".
 func _csrf_cookie() str {
-    my hash %cookies = Drogo::Guts::cookie(undef)->read();
-    return "" unless exists($cookies{"drogo_csrf"});
+    my hash %cookies = Gelato::Guts::cookie(undef)->read();
+    return "" unless exists($cookies{"gelato_csrf"});
 
-    my str $value = "" . $cookies{"drogo_csrf"}->value();
+    my str $value = "" . $cookies{"gelato_csrf"}->value();
     return "" unless $value =~ /^[0-9a-f]{32}$/;
     return $value;
 }
@@ -1045,12 +1045,12 @@ func _csrf_cookie() str {
 # OPTIONS), its path is under a csrf_exempt prefix, or it carries the
 # token, as the form field _csrf or the header X-CSRF-Token.
 func csrf_ok(scalar $self = undef) int {
-    my str $verb = uc("" . Drogo::Guts::request_method());
+    my str $verb = uc("" . Gelato::Guts::request_method());
     return 1 if ($verb eq "GET" || $verb eq "HEAD" || $verb eq "OPTIONS");
 
     my scalar $exempt = $options{"csrf_exempt"};
     if (ref($exempt) eq "ARRAY") {
-        my str $path = "" . Drogo::Guts::uri();
+        my str $path = "" . Gelato::Guts::uri();
         $path =~ s/^\/+//;
         foreach my scalar $e (@{$exempt}) {
             my str $prefix = "" . $e;
@@ -1061,12 +1061,12 @@ func csrf_ok(scalar $self = undef) int {
         }
     }
 
-    my str $expected = Drogo::Guts::_csrf_cookie();
+    my str $expected = Gelato::Guts::_csrf_cookie();
     return 0 if $expected eq "";
 
-    my scalar $sent = Drogo::Guts::header_in(undef, "X-CSRF-Token");
+    my scalar $sent = Gelato::Guts::header_in(undef, "X-CSRF-Token");
     unless (defined($sent) && length("" . $sent)) {
-        my array @fields = Drogo::Guts::param(undef, "_csrf");
+        my array @fields = Gelato::Guts::param(undef, "_csrf");
         $sent = scalar(@fields) ? $fields[0] : undef;
     }
     return 0 unless defined($sent);
@@ -1099,18 +1099,18 @@ func escape_html(scalar $self, scalar $text = undef) str {
 
 # $self->is_post / is_get - the request method.
 func is_post(scalar $self = undef) int {
-    return uc("" . Drogo::Guts::request_method()) eq "POST" ? 1 : 0;
+    return uc("" . Gelato::Guts::request_method()) eq "POST" ? 1 : 0;
 }
 
 func is_get(scalar $self = undef) int {
-    my str $verb = uc("" . Drogo::Guts::request_method());
+    my str $verb = uc("" . Gelato::Guts::request_method());
     return ($verb eq "GET" || $verb eq "HEAD") ? 1 : 0;
 }
 
 # $self->field("name") - a form field or query parameter as one trimmed
 # string: its first value when it was sent several times, "" when not sent.
 func field(scalar $self, scalar $name) str {
-    my array @values = Drogo::Guts::param(undef, $name);
+    my array @values = Gelato::Guts::param(undef, $name);
     return "" unless (scalar(@values) && defined($values[0]));
 
     my str $text = "" . $values[0];
@@ -1123,15 +1123,15 @@ func field(scalar $self, scalar $name) str {
 # action. 303 by default: the browser fetches $url with GET, which is
 # what is wanted after a form was handled.
 func redirect(scalar $self, scalar $url, scalar $status = undef) void {
-    Drogo::Guts::status(undef, defined($status) ? int($status) : 303);
-    Drogo::Guts::location(undef, $url);
-    Drogo::Guts::detach();
+    Gelato::Guts::status(undef, defined($status) ? int($status) : 303);
+    Gelato::Guts::location(undef, $url);
+    Gelato::Guts::detach();
 }
 
 # $self->detach - stop processing the action now; what was printed so far
 # is the response.
 func detach(scalar $self = undef) void {
-    die("drogo-exit\n");
+    die("gelato-exit\n");
 }
 
 # Send status, headers and the buffered output to the server.
@@ -1141,10 +1141,10 @@ func detach(scalar $self = undef) void {
 # others it is send_http_header(TYPE) and print(BODY), the same calls a
 # streaming action makes.
 func process_auto_header(scalar $self = undef) void {
-    my scalar $server  = Drogo::Guts::server();
+    my scalar $server  = Gelato::Guts::server();
     my scalar $headers = $request_data{"headers"};
 
-    Drogo::Guts::_send_headers($server);
+    Gelato::Guts::_send_headers($server);
 
     my scalar $content_type = $headers->{"Content-Type"};
 
@@ -1155,27 +1155,27 @@ func process_auto_header(scalar $self = undef) void {
         $server->print($request_data{"output"});
     }
 
-    Drogo::Guts::flush();
+    Gelato::Guts::flush();
 }
 
 # True when an error is the server module failing to write because the
 # client has disconnected (nginx: "ngx_http_perl_output() failed"; a
-# Strada server module throws a string starting "drogo-client-gone").
+# Strada server module throws a string starting "gelato-client-gone").
 func client_gone_error(scalar $error) int {
     return 0 unless (defined($error) && ref($error) eq "");
     return 1 if $error =~ /^ngx_http_perl_output\(\) failed/;
-    return 1 if $error =~ /^drogo-client-gone/;
+    return 1 if $error =~ /^gelato-client-gone/;
     return 0;
 }
 
 # Record and log the exception that aborted an action.
 func format_error(scalar $error) void {
-    return if (ref($error) eq "" && $error eq "drogo-exit\n");
+    return if (ref($error) eq "" && $error eq "gelato-exit\n");
 
     # The client disconnected before the response was written. Not an
     # application error: say so once and leave the recorded error alone.
-    if (Drogo::Guts::client_gone_error($error)) {
-        Drogo::Guts::_warn("Drogo: client gone before the response was written\n")
+    if (Gelato::Guts::client_gone_error($error)) {
+        Gelato::Guts::_warn("Gelato: client gone before the response was written\n")
             unless $request_data{"client_gone"};
         $request_data{"client_gone"} = 1;
         return;
@@ -1185,7 +1185,7 @@ func format_error(scalar $error) void {
     $die_trace   = "" . (core::exception_trace() // "");
     @error_stack = ();
 
-    Drogo::Guts::_warn("" . $error);
+    Gelato::Guts::_warn("" . $error);
 }
 
 # Record the exception that actually aborted the request.
@@ -1224,32 +1224,32 @@ func init_error(scalar $self, scalar $r, str $sub, str $why = "") scalar {
         $uri = "";
     }
 
-    # cleanup drogo internals from dispatch
-    Drogo::Guts::cleanup($r);
+    # cleanup gelato internals from dispatch
+    Gelato::Guts::cleanup($r);
     $r->cleanup();
 
     unless ($sub =~ /error$/) {
-        my str $message = "Drogo::Guts: '" . $sub . "' does not exist";
+        my str $message = "Gelato::Guts: '" . $sub . "' does not exist";
         $message .= " (request for " . $uri . ")" if $uri ne "";
         $message .= ": " . $why if $why ne "";
         $message .= ". No page: " . $dispatch_note
             if $sub =~ /::bad_dispatch$/ && $dispatch_note ne "";
-        Drogo::Guts::_warn($message . "\n");
+        Gelato::Guts::_warn($message . "\n");
     }
 
-    return $r->server_return(Drogo::Guts::HTTP_SERVER_ERROR());
+    return $r->server_return(Gelato::Guts::HTTP_SERVER_ERROR());
 }
 
 # Why CLASS cannot run METHOD, for the warning of init_error.
 func _missing_method_reason(str $class, str $method) str {
-    return "no class was given to Drogo::Guts::dispatch (its parameters are name => value pairs)"
+    return "no class was given to Gelato::Guts::dispatch (its parameters are name => value pairs)"
         if $class eq "";
 
     # every dispatch class can do this; a class that cannot is not in the
     # program, or never became a dispatch class
     unless (UNIVERSAL::can($class, "get_dispatch_flags")) {
         return "class " . $class . " is not a dispatch class: either no module that defines it"
-            . " is used by the program, or it does not inherit from a class with `use Drogo::Dispatch;`";
+            . " is used by the program, or it does not inherit from a class with `use Gelato::Dispatch;`";
     }
 
     return "class " . $class . " has no bad_dispatch method, which answers a path that has no page"
@@ -1286,14 +1286,14 @@ func unescape(scalar $self, scalar $value) str {
     my str $text = "" . $value;
     $text =~ s/\+/ /g;
 
-    return "" . Drogo::Guts::server()->unescape($text);
+    return "" . Gelato::Guts::server()->unescape($text);
 }
 
 # $self->cookie - cookie methods:
 #   $self->cookie()->set("-name" => "foo", "-value" => "bar");
 #   my hash %cookies = $self->cookie()->read();
 func cookie(scalar $self = undef) scalar {
-    return Drogo::Cookie::new("Drogo::Cookie", $self);
+    return Gelato::Cookie::new("Gelato::Cookie", $self);
 }
 
 # $self->elapsed_time - seconds since the dispatch began.

@@ -43,7 +43,7 @@ func home(scalar $self) :Index {
     });
 }
 
-# Any other path under /api/ that no action of a deeper class took. Drogo
+# Any other path under /api/ that no action of a deeper class took. Gelato
 # walks back from the deepest class towards the root, so this is asked
 # after Tracker::api::issues and before Tracker's bad_dispatch.
 func missing(scalar $self) :ActionRegex('^.+$') {

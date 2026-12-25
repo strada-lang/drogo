@@ -2,13 +2,13 @@
 # $self->r()->send_file.
 
 use Test;
-use Drogo;
+use Gelato;
 use Filed;
 
 package main;
 
 func main() int {
-    my str $top = core::mkdtemp("/tmp/drogo-static-XXXXXX");
+    my str $top = core::mkdtemp("/tmp/gelato-static-XXXXXX");
     my str $pub = $top . "/public";
     core::mkdir($pub, 493);
     core::mkdir($pub . "/css", 493);
@@ -36,7 +36,7 @@ func main() int {
     while ($i < 5000) { $big .= $bin; $i = $i + 1; }      # 1.28 MB
     core::spew($pub . "/big.bin", $big);
 
-    Drogo::Dispatch::setup("Filed",
+    Gelato::Dispatch::setup("Filed",
         "static" => { "assets" => $pub, "favicon.ico" => $top . "/favicon.ico", "rel" => "public" },
         "root"   => $top);
 
@@ -111,8 +111,8 @@ func main() int {
     $r = Filed->handler("uri" => "/download", "args" => "f=" . $pub);
     Test::is_num($r->{"status"}, 404, "and for a directory");
 
-    Test::is(Drogo::Static::content_type("/x/Photo.JPG"), "image/jpeg", "extension case");
-    Test::is(Drogo::Static::http_date(0), "Thu, 01 Jan 1970 00:00:00 GMT", "http_date");
+    Test::is(Gelato::Static::content_type("/x/Photo.JPG"), "image/jpeg", "extension case");
+    Test::is(Gelato::Static::http_date(0), "Thu, 01 Jan 1970 00:00:00 GMT", "http_date");
 
     # leave nothing behind
     foreach my str $f ("/public/css/site.css", "/public/docs/index.html", "/public/.env", "/public/.git/config",

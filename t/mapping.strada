@@ -1,7 +1,7 @@
-# Port of Drogo's t/mapping.t
+# Port of Gelato's t/mapping.t
 
 use Test;
-use Drogo;
+use Gelato;
 use Mapped;
 use Prefixed;
 use Redirecting;
@@ -32,7 +32,7 @@ func main() int {
     Test::is(Redirecting->handler("uri" => "/sub/")->{"output"}, "sub index", "index with trailing slash dispatches");
     Test::is(Redirecting->handler("uri" => "/")->{"output"}, "top index", "root index does not redirect");
 
-    # Drogo::dispatch keeps existing parents
+    # Gelato::dispatch keeps existing parents
     Test::ok(UNIVERSAL::isa("IsaApp", "SomeBase"), "existing parent preserved");
     Test::is(IsaApp->handler("uri" => "/")->{"output"}, "from SomeBase", "inherited method callable from action");
 

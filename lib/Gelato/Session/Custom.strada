@@ -1,11 +1,11 @@
-package Drogo::Session::Custom;
+package Gelato::Session::Custom;
 version "0.27.0";
 
-# Drogo::Session::Custom - a session store made of your own functions,
-# for a backend Drogo has no store for (Redis, memcached, a key-value
+# Gelato::Session::Custom - a session store made of your own functions,
+# for a backend Gelato has no store for (Redis, memcached, a key-value
 # service, another database library). Nothing here knows the backend.
 #
-#   Drogo::Session::Custom->new(
+#   Gelato::Session::Custom->new(
 #       load   => func (str $id) { ... return [$data, $expires, $owner]; },   # or undef
 #       save   => func (str $id, scalar $data, int $expires, str $owner) { ... },
 #       remove => func (str $id) { ... },
@@ -25,14 +25,14 @@ version "0.27.0";
 
 func new(scalar $class, hash %p) scalar {
     foreach my str $need ("load", "save", "remove") {
-        die("Drogo::Session::Custom: no " . $need . " function given\n")
+        die("Gelato::Session::Custom: no " . $need . " function given\n")
             unless ref($p{$need}) eq "CODE";
     }
     return bless({
         "load" => $p{"load"}, "save" => $p{"save"}, "remove" => $p{"remove"},
         "sweep" => $p{"sweep"}, "remove_owned" => $p{"remove_owned"},
         "count_owned" => $p{"count_owned"}
-    }, "Drogo::Session::Custom");
+    }, "Gelato::Session::Custom");
 }
 
 func load(scalar $self, str $id) scalar {

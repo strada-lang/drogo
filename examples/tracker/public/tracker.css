@@ -1,4 +1,4 @@
-/* Served by Drogo itself: static => { "static" => "public" } in Tracker.strada. */
+/* Served by Gelato itself: static => { "static" => "public" } in Tracker.strada. */
 body { font: 15px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: #222 }
 nav { display: flex; gap: 1rem; align-items: baseline; border-bottom: 1px solid #ccc; padding-bottom: .5rem }
 nav .who { margin-left: auto; color: #666; font-size: .9em }

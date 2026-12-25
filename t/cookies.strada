@@ -1,7 +1,7 @@
-# Port of Drogo's t/cookies.t
+# Port of Gelato's t/cookies.t
 
 use Test;
-use Drogo;
+use Gelato;
 use TestApp;
 
 package main;
@@ -34,11 +34,11 @@ func main() int {
     Test::is(join(",", @{ $out->{"X-Multi"} }), "1,2", "header_add appends");
 
     # the Set-Cookie text is CGI::Cookie's
-    Test::is(Drogo::Cookie::as_string("-name" => "a b", "-value" => "c;d", "-path" => "/x",
+    Test::is(Gelato::Cookie::as_string("-name" => "a b", "-value" => "c;d", "-path" => "/x",
             "-domain" => ".example.com", "-secure" => 1, "-httponly" => 1),
         "a%20b=c%3Bd; domain=.example.com; path=/x; secure; HttpOnly", "cookie text");
 
-    Test::like(Drogo::Cookie::as_string("-name" => "e", "-value" => ["x y", "z"], "-expires" => "+1h",
+    Test::like(Gelato::Cookie::as_string("-name" => "e", "-value" => ["x y", "z"], "-expires" => "+1h",
             "-samesite" => "Lax", "-max-age" => "+1h"),
         "^e=x%20y&z; path=/; expires=\\w{3}, \\d\\d \\w{3} \\d{4} \\d\\d:\\d\\d:\\d\\d GMT; max-age=3600; SameSite=Lax$",
         "multi-valued cookie with expires and max-age");

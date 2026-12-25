@@ -1,11 +1,11 @@
-package Drogo::Routes;
+package Gelato::Routes;
 version "0.27.0";
 
-# Drogo::Routes - what an application answers, as a list. (An addition to
+# Gelato::Routes - what an application answers, as a list. (An addition to
 # Perl's Drogo.) Paths are found by class names, so there is no table to
 # read; this makes one from the dispatch flags.
 #
-#   say(Drogo::routes_text("Shop"));          # see Drogo.strada
+#   say(Gelato::routes_text("Shop"));          # see Gelato.strada
 #
 #   /                     Shop::home               Index
 #   /cart/                Shop::cart::home         Index
@@ -18,7 +18,7 @@ version "0.27.0";
 # the root class, and by a `mapping` entry. Classes that no path reaches
 # are left out.
 
-use Drogo::Dispatcher::Attributes;
+use Gelato::Dispatcher::Attributes;
 
 # The path prefixes ("" for the root, "/a/b") under which $class is
 # reached from $root.
@@ -53,18 +53,18 @@ func prefixes(str $class, str $root, scalar $mapping) array {
     return @found;
 }
 
-# Drogo::Routes::list(ROOT, MAPPING, STATIC) - the routes, sorted by path:
+# Gelato::Routes::list(ROOT, MAPPING, STATIC) - the routes, sorted by path:
 # { path, class, function, kind } with kind one of Index, Action,
 # ActionMatch, ActionRegex, Path, files.
 func list(str $root, scalar $mapping = undef, scalar $static = undef) array {
     my array @routes = ();
 
-    foreach my str $class (sort(Drogo::Dispatcher::Attributes::packages())) {
+    foreach my str $class (sort(Gelato::Dispatcher::Attributes::packages())) {
         next unless UNIVERSAL::can($class, "get_dispatch_flags");
 
-        my scalar $flags = Drogo::Dispatcher::Attributes::get_dispatch_flags($class);
+        my scalar $flags = Gelato::Dispatcher::Attributes::get_dispatch_flags($class);
 
-        foreach my str $prefix (Drogo::Routes::prefixes($class, $root, $mapping)) {
+        foreach my str $prefix (Gelato::Routes::prefixes($class, $root, $mapping)) {
             foreach my str $name (sort(keys(%{$flags}))) {
                 my str $flag = "" . $flags->{$name};
                 my str $path = "";
@@ -118,12 +118,12 @@ func list(str $root, scalar $mapping = undef, scalar $static = undef) array {
 
 # The list as text, one route a line, in columns.
 func text(str $root, scalar $mapping = undef, scalar $static = undef) str {
-    my array @routes = Drogo::Routes::list($root, $mapping, $static);
+    my array @routes = Gelato::Routes::list($root, $mapping, $static);
 
     my int $wide_path = 4;
     my int $wide_what = 4;
     foreach my scalar $r (@routes) {
-        my str $what = Drogo::Routes::target($r);
+        my str $what = Gelato::Routes::target($r);
         $wide_path = length($r->{"path"}) if length($r->{"path"}) > $wide_path;
         $wide_what = length($what) if length($what) > $wide_what;
     }
@@ -131,7 +131,7 @@ func text(str $root, scalar $mapping = undef, scalar $static = undef) str {
     my str $out = "";
     foreach my scalar $r (@routes) {
         $out .= sprintf("%-" . $wide_path . "s  %-" . $wide_what . "s  %s\n",
-            $r->{"path"}, Drogo::Routes::target($r), $r->{"kind"});
+            $r->{"path"}, Gelato::Routes::target($r), $r->{"kind"});
     }
     return $out;
 }

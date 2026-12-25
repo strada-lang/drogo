@@ -4,10 +4,10 @@
 #   ~/p/cannoli/cannoli --library ./build/example_app.so --dev -p 8080
 #   curl -N http://127.0.0.1:8080/ticker
 
-use Drogo;
-use Drogo::Server::Cannoli;
+use Gelato;
+use Gelato::Server::Cannoli;
 use Example::App;
 
 func cannoli_dispatch(scalar $c) str {
-    return Drogo::Server::Cannoli::dispatch($c, "Example::App");
+    return Gelato::Server::Cannoli::dispatch($c, "Example::App");
 }

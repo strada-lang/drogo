@@ -1,7 +1,7 @@
-package Drogo::Dispatch;
+package Gelato::Dispatch;
 version "0.27.0";
 
-# Drogo::Dispatch - dispatching framework for Drogo.
+# Gelato::Dispatch - dispatching framework for Gelato.
 #
 # Perl:
 #     package Example::App;
@@ -9,15 +9,15 @@ version "0.27.0";
 #
 # Strada:
 #     package Example::App;
-#     use Drogo;
-#     use Drogo::Dispatch (auto_redirect => 1, mapping => { tornado => "Tornado::App" });
+#     use Gelato;
+#     use Gelato::Dispatch (auto_redirect => 1, mapping => { tornado => "Tornado::App" });
 #
-# `use Drogo::Dispatch;` calls import() below with the package the line is
-# in. Drogo::Dispatch::setup(CLASS, PARAMS) does the same for a class named
-# at run time; `use Drogo::Dispatch ();` loads the module and sets nothing up.
+# `use Gelato::Dispatch;` calls import() below with the package the line is
+# in. Gelato::Dispatch::setup(CLASS, PARAMS) does the same for a class named
+# at run time; `use Gelato::Dispatch ();` loads the module and sets nothing up.
 #
 # Parameters:
-#   import_drogo_methods - make the Drogo::Guts methods callable on the
+#   import_gelato_methods - make the Gelato::Guts methods callable on the
 #       dispatched object itself ($self->print), which is deprecated.
 #   auto_redirect - redirect requests for an index that lack a trailing
 #       slash to the slashed form.
@@ -28,32 +28,32 @@ version "0.27.0";
 #       already.
 #   static - { "path prefix" => "directory" }: serve the files of a
 #       directory of the project (or one file). Not in Perl's Drogo; see
-#       Drogo::Static.
+#       Gelato::Static.
 #   root - the directory relative `static` directories are in (default:
 #       the directory the server was started in).
 #   static_max_age - seconds a browser may keep a static file without
 #       asking again (Cache-Control). Default: it asks each time.
 #   csrf - refuse POST, PUT, PATCH and DELETE requests that do not carry
 #       this browser's form token ($self->r()->csrf_field() in each form,
-#       or the header X-CSRF-Token). See Drogo::Guts.
+#       or the header X-CSRF-Token). See Gelato::Guts.
 #   csrf_exempt - [ "path prefix", ... ] not checked (an API that other
 #       programs call, with their own credentials).
 #   session - 1, or { store => ..., ttl => ..., cookie => ..., secure => ... }:
 #       $self->r()->session() is this browser's data, kept on the server
-#       (Drogo::Session; stores for files, a database and memory).
+#       (Gelato::Session; stores for files, a database and memory).
 #   debug - development mode: exceptions and missing pages are answered
-#       with pages that explain them (Drogo::Debug). Not for a server
+#       with pages that explain them (Gelato::Debug). Not for a server
 #       that strangers can reach.
 #
-# setup makes the class a Drogo::Dispatcher (keeping its other parents),
+# setup makes the class a Gelato::Dispatcher (keeping its other parents),
 # which gives it handler(), r(), request(), response(), server().
 
-use Drogo::Guts;
-use Drogo::Static;
-use Drogo::Dispatcher;
-use Drogo::Server::Test;
+use Gelato::Guts;
+use Gelato::Static;
+use Gelato::Dispatcher;
+use Gelato::Server::Test;
 
-extends Drogo::Dispatcher;
+extends Gelato::Dispatcher;
 
 our hash %class_params = ();   # class => the parameters given to setup
 
@@ -61,22 +61,22 @@ func setup(str $caller, hash %params) void {
     my str $class = "" . ($params{"class"} || $caller);
 
     # add, rather than replace, so a class with other parents keeps them
-    inherit($class, "Drogo::Dispatcher")
-        unless UNIVERSAL::isa($class, "Drogo::Dispatcher");
+    inherit($class, "Gelato::Dispatcher")
+        unless UNIVERSAL::isa($class, "Gelato::Dispatcher");
 
-    # import_drogo_methods is deprecated
-    if ($params{"import_drogo_methods"} && !UNIVERSAL::isa($class, "Drogo::Guts")) {
-        inherit($class, "Drogo::Guts");
+    # import_gelato_methods is deprecated
+    if ($params{"import_gelato_methods"} && !UNIVERSAL::isa($class, "Gelato::Guts")) {
+        inherit($class, "Gelato::Guts");
     }
 
     my hash %copy = %params;
     $class_params{$class} = \%copy;
 }
 
-# `use Drogo::Dispatch (PARAMS);` in an application class: Strada calls
+# `use Gelato::Dispatch (PARAMS);` in an application class: Strada calls
 # this with the package the `use` line is in.
 func import(str $caller, hash %params) void {
-    Drogo::Dispatch::setup($caller, %params);
+    Gelato::Dispatch::setup($caller, %params);
 }
 
 # The class whose setup() applies to $class: itself, or the class it
@@ -103,12 +103,12 @@ func local_dispatch(scalar $server, hash %params) scalar {
 
     # self should be a server object, if it's not create a fake one
     unless (ref($self)) {
-        $self = Drogo::Server::Test::new("Drogo::Server::Test", %params);
+        $self = Gelato::Server::Test::new("Gelato::Server::Test", %params);
     }
 
     # what the request lifecycle and the r() methods need of the class's
     # parameters
-    Drogo::Guts::set_options(undef, {
+    Gelato::Guts::set_options(undef, {
         "class"          => $class,
         "csrf"           => $params{"csrf"},
         "csrf_exempt"    => $params{"csrf_exempt"},
@@ -129,15 +129,15 @@ func local_dispatch(scalar $server, hash %params) scalar {
 
     # files of the project's directories (static => { prefix => directory })
     if ($params{"static"}) {
-        my scalar $found = Drogo::Static::lookup($params{"static"}, $path, $params{"root"});
+        my scalar $found = Gelato::Static::lookup($params{"static"}, $path, $params{"root"});
 
         if (defined($found) && defined($found->{"file"})) {
-            Drogo::Guts::set_dispatch_error(undef, "");
+            Gelato::Guts::set_dispatch_error(undef, "");
 
-            return Drogo::Guts::dispatch(
+            return Gelato::Guts::dispatch(
                 $self,
                 "class"        => $class,
-                "method"       => "drogo_static_file",
+                "method"       => "gelato_static_file",
                 "base_class"   => $class,
                 "dispatch_url" => $path,
                 "bless"        => 1,
@@ -146,10 +146,10 @@ func local_dispatch(scalar $server, hash %params) scalar {
         }
 
         if (defined($found)) {
-            Drogo::Guts::set_dispatch_error(undef,
+            Gelato::Guts::set_dispatch_error(undef,
                 "nothing dispatches " . $path . ": " . $found->{"miss"});
 
-            return Drogo::Guts::dispatch(
+            return Gelato::Guts::dispatch(
                 $self,
                 "class"  => $class,
                 "method" => "bad_dispatch",
@@ -158,8 +158,8 @@ func local_dispatch(scalar $server, hash %params) scalar {
         }
     }
 
-    my scalar $dispatch_data = Drogo::Dispatcher::dig_for_dispatch(
-        "Drogo::Dispatch",
+    my scalar $dispatch_data = Gelato::Dispatcher::dig_for_dispatch(
+        "Gelato::Dispatch",
         "class"   => $class,
         "path"    => $path,
         "mapping" => $params{"mapping"}
@@ -174,24 +174,24 @@ func local_dispatch(scalar $server, hash %params) scalar {
         $self->header_out("Location", $script_name . $self->uri() . "/");
         $self->send_http_header("text/html");
 
-        return $self->server_return(Drogo::Guts::OK());
+        return $self->server_return(Gelato::Guts::OK());
     }
 
     my scalar $error = $dispatch_data->{"error"};
 
     # for $self->r()->dispatch_error(), and for the warning when the class
     # has no bad_dispatch
-    Drogo::Guts::set_dispatch_error(undef, "" . ($dispatch_data->{"why"} // ""));
+    Gelato::Guts::set_dispatch_error(undef, "" . ($dispatch_data->{"why"} // ""));
 
     if ($error && $error eq "bad_dispatch") {
-        return Drogo::Guts::dispatch(
+        return Gelato::Guts::dispatch(
             $self,
             "class"  => $class,
             "method" => "bad_dispatch",
             "bless"  => 1
         );
     } elsif ($error) {
-        return Drogo::Guts::dispatch(
+        return Gelato::Guts::dispatch(
             $self,
             "class"  => $class,
             "method" => "error",
@@ -201,7 +201,7 @@ func local_dispatch(scalar $server, hash %params) scalar {
     }
 
     # prepare to dispatch for real
-    return Drogo::Guts::dispatch(
+    return Gelato::Guts::dispatch(
         $self,
         "class"        => $dispatch_data->{"class"},
         "method"       => $dispatch_data->{"method"},

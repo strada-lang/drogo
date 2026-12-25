@@ -1,32 +1,32 @@
-package Drogo::Server::HTTPServer;
+package Gelato::Server::HTTPServer;
 version "0.27.0";
 
-# Drogo::Server::HTTPServer - serve a Drogo application from Strada's
+# Gelato::Server::HTTPServer - serve a Gelato application from Strada's
 # HTTP::Server (a small single-process server, good for tools and tests).
 #
 #   use HTTP::Server;
-#   use Drogo;
-#   use Drogo::Server::HTTPServer;
+#   use Gelato;
+#   use Gelato::Server::HTTPServer;
 #   use MyApp;
 #
 #   my scalar $srv = HTTP::Server->new("Port" => 8080);
-#   Drogo::Server::HTTPServer::mount($srv, "MyApp");   # every path no route answers
+#   Gelato::Server::HTTPServer::mount($srv, "MyApp");   # every path no route answers
 #   $srv->run();
 #
 # or from a route of your own:
 #   $srv->any("/app/*rest", func ($req, $res) {
-#       Drogo::Server::HTTPServer::dispatch($req, $res, "MyApp");
+#       Gelato::Server::HTTPServer::dispatch($req, $res, "MyApp");
 #   });
 #
 # HTTP::Server sends every response whole, with a Content-Length, after
 # the handler returns. So an action that streams still works here, but
 # what it prints is collected in the HTTP::Response until the action is
-# done. To send a response as it is produced use Drogo::Server::Cannoli.
+# done. To send a response as it is produced use Gelato::Server::Cannoli.
 
-use Drogo::Server;
-use Drogo::Guts;
+use Gelato::Server;
+use Gelato::Guts;
 
-extends Drogo::Server;
+extends Gelato::Server;
 
 func new(scalar $class, scalar $req, scalar $res) scalar {
     my hash %self = (
@@ -38,21 +38,21 @@ func new(scalar $class, scalar $req, scalar $res) scalar {
     # mount() answers from HTTP::Server's not_found hook, where the
     # response starts as a 404
     $res->status(200);
-    return bless(\%self, "Drogo::Server::HTTPServer");
+    return bless(\%self, "Gelato::Server::HTTPServer");
 }
 
-# Drogo::Server::HTTPServer::dispatch($req, $res, "MyApp") - answer one
-# HTTP::Server request with the Drogo application class.
+# Gelato::Server::HTTPServer::dispatch($req, $res, "MyApp") - answer one
+# HTTP::Server request with the Gelato application class.
 func dispatch(scalar $req, scalar $res, str $class) void {
-    my scalar $server = Drogo::Server::HTTPServer::new("Drogo::Server::HTTPServer", $req, $res);
+    my scalar $server = Gelato::Server::HTTPServer::new("Gelato::Server::HTTPServer", $req, $res);
     $class->handler("server" => $server);
 }
 
-# Drogo::Server::HTTPServer::mount($srv, "MyApp") - the application
+# Gelato::Server::HTTPServer::mount($srv, "MyApp") - the application
 # answers every request that no route of $srv matches.
 func mount(scalar $srv, str $class) void {
     $srv->not_found(func (scalar $req, scalar $res) {
-        Drogo::Server::HTTPServer::dispatch($req, $res, $class);
+        Gelato::Server::HTTPServer::dispatch($req, $res, $class);
     });
 }
 
@@ -65,7 +65,7 @@ func uri(scalar $self) str {
     my scalar $req = $self->{"req"};
     my str $path = "" . $req->path();
     return $path if $req->{"decoded"};
-    return Drogo::Server::uri_unescape($path);
+    return Gelato::Server::uri_unescape($path);
 }
 
 func args(scalar $self) str { return "" . $self->{"req"}->query_string(); }
@@ -107,7 +107,7 @@ func variable(scalar $self, scalar $key, scalar $value = undef) scalar {
 }
 
 func unescape(scalar $self, scalar $string) str {
-    return Drogo::Server::uri_unescape($string);
+    return Gelato::Server::uri_unescape($string);
 }
 
 func status(scalar $self, scalar $status = undef) scalar {

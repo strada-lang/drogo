@@ -1,0 +1,14 @@
+package Gelato::RequestResponse;
+version "0.27.0";
+
+# Gelato::RequestResponse - what $self->r() returns: every Gelato::Guts
+# method (print, status, header, param, cookie, detach, ...).
+
+use Gelato::Guts;
+
+extends Gelato::Guts;
+
+func new(scalar $class, scalar $owner = undef) scalar {
+    my hash %self = ();
+    return bless(\%self, "Gelato::RequestResponse");
+}

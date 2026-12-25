@@ -2,7 +2,7 @@
 # messages for a path that has no page.
 
 use Test;
-use Drogo;
+use Gelato;
 use Guarded;
 use TestApp;
 
@@ -10,7 +10,7 @@ package main;
 
 func main() int {
     my array @warnings = ();
-    Drogo::Guts::set_warn_handler(func (str $message) { push(@warnings, $message); });
+    Gelato::Guts::set_warn_handler(func (str $message) { push(@warnings, $message); });
 
     # a class without the hook is unaffected
     @Guarded::calls = ();
@@ -60,24 +60,24 @@ func main() int {
     Test::is(join(",", @Guarded::calls), "init,before:Guarded::vault::gold,error",
         "error handler replaces the action");
 
-    # a path with no page, in a class without bad_dispatch: Drogo's own
+    # a path with no page, in a class without bad_dispatch: Gelato's own
     # plain 404, and no warning
     @warnings = ();
     $r = Guarded->handler("uri" => "/vault/silver", "args" => "key=open");
     Test::is_num($r->{"status"}, 404, "no page and no bad_dispatch: 404");
     Test::is($r->{"output"}, "Not Found\n", "the default answer");
     Test::is_num(scalar(@warnings), 0, "no warning");
-    Test::like(Drogo::Guts::dispatch_error(), "nothing dispatches /vault/silver", "dispatch_error names the request");
-    Test::like(Drogo::Guts::dispatch_error(), "Guarded::vault has no function silver", "says what was looked for");
+    Test::like(Gelato::Guts::dispatch_error(), "nothing dispatches /vault/silver", "dispatch_error names the request");
+    Test::like(Gelato::Guts::dispatch_error(), "Guarded::vault has no function silver", "says what was looked for");
 
     # a function without a dispatch attribute
     $r = Guarded->handler("uri" => "/plain");
-    Test::like(Drogo::Guts::dispatch_error(),
+    Test::like(Gelato::Guts::dispatch_error(),
         "Guarded::plain exists but has no dispatch attribute", "function without an attribute is named");
 
     # a class that is not in the program
     $r = Guarded->handler("uri" => "/nowhere/page");
-    Test::like(Drogo::Guts::dispatch_error(),
+    Test::like(Gelato::Guts::dispatch_error(),
         "Guarded::nowhere is not a dispatch class", "missing class is named");
 
     # an index that does not exist
@@ -87,9 +87,9 @@ func main() int {
     Test::is_num(scalar(@warnings), 0, "no warning when the class has bad_dispatch");
 
     # the reason is readable from the handler, and empty for a page
-    Test::like(Drogo::Guts::dispatch_error(), "nothing dispatches /no/such/page", "dispatch_error after a miss");
+    Test::like(Gelato::Guts::dispatch_error(), "nothing dispatches /no/such/page", "dispatch_error after a miss");
     $r = TestApp->handler("uri" => "/");
-    Test::is(Drogo::Guts::dispatch_error(), "", "dispatch_error is empty after a hit");
+    Test::is(Gelato::Guts::dispatch_error(), "", "dispatch_error is empty after a hit");
 
     return Test::done_testing();
 }

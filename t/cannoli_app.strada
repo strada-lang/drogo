@@ -1,16 +1,16 @@
 # The test applications as a Cannoli handler library:
-#   strada --shared -L lib -L t/lib t/cannoli_app.strada -o build/drogo_test_app.so
-#   cannoli --library ./build/drogo_test_app.so --dev -p 8080
+#   strada --shared -L lib -L t/lib t/cannoli_app.strada -o build/gelato_test_app.so
+#   cannoli --library ./build/gelato_test_app.so --dev -p 8080
 #
-use Drogo;
-use Drogo::Server::Cannoli;
+use Gelato;
+use Gelato::Server::Cannoli;
 use TestApp;
 use Redirecting;
 
-# "X-Drogo-App: Redirecting" picks the auto_redirect test application
+# "X-Gelato-App: Redirecting" picks the auto_redirect test application
 func cannoli_dispatch(scalar $c) str {
-    if ($c->header("X-Drogo-App") eq "Redirecting") {
-        return Drogo::Server::Cannoli::dispatch($c, "Redirecting");
+    if ($c->header("X-Gelato-App") eq "Redirecting") {
+        return Gelato::Server::Cannoli::dispatch($c, "Redirecting");
     }
-    return Drogo::Server::Cannoli::dispatch($c, "TestApp");
+    return Gelato::Server::Cannoli::dispatch($c, "TestApp");
 }

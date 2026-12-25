@@ -1,8 +1,8 @@
 package Tornado::App;
 
-use Drogo;
+use Gelato;
 
-use Drogo::Dispatch;
+use Gelato::Dispatch;
 
 func home(scalar $self) :Index { $self->r()->print("tornado index"); }
 func spin(scalar $self) :Action { $self->r()->print("spin"); }

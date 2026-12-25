@@ -2,7 +2,7 @@
 # the default 404, and caching / ranges of files.
 
 use Test;
-use Drogo;
+use Gelato;
 use Extra;
 
 package main;
@@ -19,10 +19,10 @@ func cookie_value(scalar $r, str $name) str {
 
 func main() int {
     my array @warnings = ();
-    Drogo::Guts::set_warn_handler(func (str $message) { push(@warnings, $message); });
+    Gelato::Guts::set_warn_handler(func (str $message) { push(@warnings, $message); });
 
     # ---------------------------------------------------------------- helpers
-    Drogo::Dispatch::setup("Extra");
+    Gelato::Dispatch::setup("Extra");
 
     my scalar $r = Extra->handler("uri" => "/helpers", "args" => "pad=%20%20x%20y%20&many=one&many=two");
     Test::is($r->{"output"}, "&lt;a href=&quot;x&quot;&gt;Tom &amp; &#39;Jerry&#39;&lt;/a&gt;|0|1|[x y]|[one]|[]",
@@ -44,10 +44,10 @@ func main() int {
     # --------------------------------------------------------- default 404
     $r = Extra->handler("uri" => "/no/such/page");
     Test::is_num($r->{"status"}, 404, "a class without bad_dispatch answers 404");
-    Test::is($r->{"output"}, "Not Found\n", "with Drogo's plain page");
+    Test::is($r->{"output"}, "Not Found\n", "with Gelato's plain page");
 
     # ------------------------------------------------------------- routes
-    my str $routes = Drogo::routes_text("Extra");
+    my str $routes = Gelato::routes_text("Extra");
     Test::like($routes, "(?m)^/ +Extra::home +Index\$", "routes: index");
     Test::like($routes, "(?m)^/save +Extra::save +Action\$", "routes: action");
     Test::like($routes, "(?m)^/everything/\\* +Extra::everything +ActionMatch\$", "routes: action match");
@@ -57,25 +57,25 @@ func main() int {
     Test::like($routes, "(?m)^/sub/item +Extra::sub::item +Action\$", "routes: its action");
     Test::unlike($routes, "TestApp|Guarded|init|error", "routes: nothing else");
 
-    Drogo::Dispatch::setup("Extra", "mapping" => { "shop" => "Extra::sub" }, "static" => { "assets" => "/tmp" });
-    $routes = Drogo::routes_text("Extra");
+    Gelato::Dispatch::setup("Extra", "mapping" => { "shop" => "Extra::sub" }, "static" => { "assets" => "/tmp" });
+    $routes = Gelato::routes_text("Extra");
     Test::like($routes, "(?m)^/shop/item +Extra::sub::item +Action\$", "routes: through a mapping");
     Test::like($routes, "(?m)^/assets/\\.\\.\\. +/tmp +files\$", "routes: static files");
-    my array @list = Drogo::routes("Extra");
+    my array @list = Gelato::routes("Extra");
     Test::is($list[0]->{"path"}, "/", "routes(): a list, sorted by path");
 
     # --------------------------------------------------------------- csrf
-    Drogo::Dispatch::setup("Extra", "csrf" => 1, "csrf_exempt" => ["sub/item"]);
+    Gelato::Dispatch::setup("Extra", "csrf" => 1, "csrf_exempt" => ["sub/item"]);
 
     $r = Extra->handler("uri" => "/");
-    my str $token = cookie_value($r, "drogo_csrf");
+    my str $token = cookie_value($r, "gelato_csrf");
     Test::like($token, "^[0-9a-f]{32}\$", "csrf_field sets the cookie");
     Test::like($r->{"output"}, "name=\"_csrf\" value=\"" . $token . "\"", "and puts the same value in the form");
     Test::like("" . $r->{"headers_out"}->{"Set-Cookie"}, "HttpOnly; SameSite=Lax", "cookie attributes");
 
-    my hash %with = ("cookie" => "drogo_csrf=" . $token);
+    my hash %with = ("cookie" => "gelato_csrf=" . $token);
     $r = Extra->handler("uri" => "/", "headers_in" => \%with);
-    Test::is(cookie_value($r, "drogo_csrf"), "", "a browser that has the cookie keeps it");
+    Test::is(cookie_value($r, "gelato_csrf"), "", "a browser that has the cookie keeps it");
     Test::like($r->{"output"}, $token, "and gets the same token");
 
     @Extra::calls = ();
@@ -97,7 +97,7 @@ func main() int {
         "request_body" => "what=x&_csrf=" . $token);
     Test::is($r->{"output"}, "saved x", "cookie and form field agree: the action runs");
 
-    my hash %hdr = ("cookie" => "drogo_csrf=" . $token, "X-CSRF-Token" => $token);
+    my hash %hdr = ("cookie" => "gelato_csrf=" . $token, "X-CSRF-Token" => $token);
     $r = Extra->handler("uri" => "/save", "request_method" => "POST", "headers_in" => \%hdr,
         "request_body" => "what=y");
     Test::is($r->{"output"}, "saved y", "or the X-CSRF-Token header");
@@ -116,13 +116,13 @@ func main() int {
     Test::is_num($r->{"status"}, 404, "a POST to no page is still 404");
 
     # --------------------------------------------------------------- debug
-    Drogo::Dispatch::setup("Extra");
+    Gelato::Dispatch::setup("Extra");
     @warnings = ();
     $r = Extra->handler("uri" => "/boom");
     Test::is($r->{"output"}, "app error: kaboom in <b>extra</b>\n", "without debug: the application's error handler");
-    Test::like(Drogo::Guts::error_trace(), "thrower", "error_trace names where it was thrown");
+    Test::like(Gelato::Guts::error_trace(), "thrower", "error_trace names where it was thrown");
 
-    Drogo::Dispatch::setup("Extra", "debug" => 1);
+    Gelato::Dispatch::setup("Extra", "debug" => 1);
     $r = Extra->handler("uri" => "/boom", "args" => "a=1");
     Test::is_num($r->{"status"}, 500, "debug: 500");
     Test::like($r->{"output"}, "Exception in Extra::boom", "debug: names the action");
@@ -140,7 +140,7 @@ func main() int {
     Test::like($r->{"output"}, "<form>", "debug: pages that work are untouched");
 
     # ----------------------------------------------- files: caching, ranges
-    my str $top = core::mkdtemp("/tmp/drogo-extras-XXXXXX");
+    my str $top = core::mkdtemp("/tmp/gelato-extras-XXXXXX");
     my str $data = "";
     my int $i = 0;
     while ($i < 26) { $data .= chr(97 + $i); $i = $i + 1; }
@@ -151,7 +151,7 @@ func main() int {
     while ($i < 20000) { $big .= $data; $i = $i + 1; }        # 520000 bytes
     core::spew($top . "/big.txt", $big);
 
-    Drogo::Dispatch::setup("Extra", "static" => { "f" => $top }, "static_max_age" => 3600);
+    Gelato::Dispatch::setup("Extra", "static" => { "f" => $top }, "static_max_age" => 3600);
 
     $r = Extra->handler("uri" => "/f/abc.txt");
     my str $etag = "" . $r->{"headers_out"}->{"ETag"};

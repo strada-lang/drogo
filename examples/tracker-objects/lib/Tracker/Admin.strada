@@ -15,7 +15,7 @@ func section(scalar $self) str {
     return "Admin";
 }
 
-# Drogo runs before_action before every action of this class (and of any
+# Gelato runs before_action before every action of this class (and of any
 # class below it). Returning lets the action run; detach() answers the
 # request with what was printed here, and the action does not run.
 func before_action(scalar $self) {

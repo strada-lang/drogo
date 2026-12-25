@@ -1,12 +1,12 @@
 package Gone;
 
-use Drogo;
+use Gelato;
 
 # Counters the test reads to see which stages of a request ran.
 our hash %ran = ();
 our int $flush_in_init = 0;
 
-use Drogo::Dispatch (auto_import => 1);
+use Gelato::Dispatch (auto_import => 1);
 
 func bump(str $what) void {
     $ran{$what} = ($ran{$what} // 0) + 1;
@@ -44,17 +44,17 @@ func broken(scalar $self) :Action { Gone::bump("action"); die("real failure\n");
 
 # A test server whose writes can be made to fail the way nginx's do when
 # the client has disconnected. (Perl's test redefines
-# Drogo::Server::Test::rflush / print for a block.)
+# Gelato::Server::Test::rflush / print for a block.)
 package GoneServer;
 
-use Drogo::Server::Test;
+use Gelato::Server::Test;
 
-extends Drogo::Server::Test;
+extends Gelato::Server::Test;
 
 our str $failing = "";    # "rflush" or "print"
 
 func new(scalar $class, hash %params) scalar {
-    my scalar $self = Drogo::Server::Test::new("Drogo::Server::Test", %params);
+    my scalar $self = Gelato::Server::Test::new("Gelato::Server::Test", %params);
     return bless($self, "GoneServer");
 }
 

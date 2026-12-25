@@ -1,10 +1,10 @@
 # The test applications on Strada's HTTP::Server:
-#   strada -L lib -L t/lib t/http_app.strada -o build/drogo_http_app
-#   ./build/drogo_http_app 8080
+#   strada -L lib -L t/lib t/http_app.strada -o build/gelato_http_app
+#   ./build/gelato_http_app 8080
 
 use HTTP::Server;
-use Drogo;
-use Drogo::Server::HTTPServer;
+use Gelato;
+use Gelato::Server::HTTPServer;
 use TestApp;
 use Redirecting;
 
@@ -13,12 +13,12 @@ func main(int $argc, array @argv) int {
 
     my scalar $srv = HTTP::Server->new("Host" => "127.0.0.1", "Port" => $port);
     $srv->get("/quit", func ($req, $res) { $res->text("bye\n"); $srv->stop(); });
-    # "X-Drogo-App: Redirecting" picks the auto_redirect test application
+    # "X-Gelato-App: Redirecting" picks the auto_redirect test application
     $srv->any("/sub", func ($req, $res) {
-        Drogo::Server::HTTPServer::dispatch($req, $res,
-            ($req->header("X-Drogo-App") // "") eq "Redirecting" ? "Redirecting" : "TestApp");
+        Gelato::Server::HTTPServer::dispatch($req, $res,
+            ($req->header("X-Gelato-App") // "") eq "Redirecting" ? "Redirecting" : "TestApp");
     });
-    Drogo::Server::HTTPServer::mount($srv, "TestApp");
+    Gelato::Server::HTTPServer::mount($srv, "TestApp");
 
     say("listening on 127.0.0.1:" . $srv->port());
     core::autoflush(STDOUT, 1);

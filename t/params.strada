@@ -1,7 +1,7 @@
-# Port of Drogo's t/params.t (plus the request/response objects)
+# Port of Gelato's t/params.t (plus the request/response objects)
 
 use Test;
-use Drogo;
+use Gelato;
 use TestApp;
 
 package main;

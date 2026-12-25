@@ -1,15 +1,15 @@
-package Drogo::Session::DBI;
+package Gelato::Session::DBI;
 version "0.27.0";
 
-# Drogo::Session::DBI - sessions as rows of a database table, through
-# Strada's DBI (SQLite, MySQL, PostgreSQL). Drogo itself does not load
+# Gelato::Session::DBI - sessions as rows of a database table, through
+# Strada's DBI (SQLite, MySQL, PostgreSQL). Gelato itself does not load
 # this module, so an application that keeps sessions elsewhere needs no
-# database library: `use Drogo::Session::DBI;` where the store is made.
+# database library: `use Gelato::Session::DBI;` where the store is made.
 #
-#   use Drogo::Dispatch (session => { store => \&My::App::session_store });
+#   use Gelato::Dispatch (session => { store => \&My::App::session_store });
 #
 #   func session_store() scalar {
-#       return Drogo::Session::DBI->new(
+#       return Gelato::Session::DBI->new(
 #           connect => func () { return DBI::connect($dsn, $user, $pass); });
 #   }
 #
@@ -21,7 +21,7 @@ version "0.27.0";
 #            sessions are then in the same database.
 #   dbh      a handle, for a program that is one process. One of connect
 #            and dbh is needed.
-#   table    the table's name (default drogo_sessions)
+#   table    the table's name (default gelato_sessions)
 #   create   0: do not create the table (default: created when missing)
 #
 # The table:
@@ -31,8 +31,8 @@ version "0.27.0";
 #   owner   VARCHAR(255)              what $session->owner(NAME) was given
 #
 # `owner` is a plain column, so the application's own queries can use it:
-#   SELECT u.email FROM drogo_sessions s JOIN users u ON u.name = s.owner
-#   DELETE FROM drogo_sessions WHERE owner = ?     (remove_owned does this)
+#   SELECT u.email FROM gelato_sessions s JOIN users u ON u.name = s.owner
+#   DELETE FROM gelato_sessions WHERE owner = ?     (remove_owned does this)
 # Anything else the application wants to find sessions by belongs in its
 # own tables, keyed by the owner; `data` is not meant to be searched.
 
@@ -40,9 +40,9 @@ use DBI;
 use JSON;
 
 func new(scalar $class, hash %p) scalar {
-    my str $table = "" . ($p{"table"} // "drogo_sessions");
-    die("Drogo::Session::DBI: not a table name: " . $table . "\n") unless $table =~ /^[A-Za-z_][A-Za-z0-9_]*$/;
-    die("Drogo::Session::DBI: give connect => FUNCTION or dbh => HANDLE\n")
+    my str $table = "" . ($p{"table"} // "gelato_sessions");
+    die("Gelato::Session::DBI: not a table name: " . $table . "\n") unless $table =~ /^[A-Za-z_][A-Za-z0-9_]*$/;
+    die("Gelato::Session::DBI: give connect => FUNCTION or dbh => HANDLE\n")
         unless (defined($p{"connect"}) || defined($p{"dbh"}));
 
     return bless({
@@ -51,7 +51,7 @@ func new(scalar $class, hash %p) scalar {
         "table"   => $table,
         "create"  => (defined($p{"create"}) ? int($p{"create"}) : 1),
         "pid"     => -1
-    }, "Drogo::Session::DBI");
+    }, "Gelato::Session::DBI");
 }
 
 # This process's handle, with the table in place.
@@ -63,7 +63,7 @@ func dbh(scalar $self) scalar {
         my scalar $make = $self->{"connect"};
         $self->{"dbh"} = $make->();
     }
-    die("Drogo::Session::DBI: no database handle\n") unless defined($self->{"dbh"});
+    die("Gelato::Session::DBI: no database handle\n") unless defined($self->{"dbh"});
 
     if ($self->{"create"}) {
         DBI::do_sql($self->{"dbh"}, "CREATE TABLE IF NOT EXISTS " . $self->{"table"}

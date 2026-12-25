@@ -1,10 +1,10 @@
 package Sess;
 
 # For t/sessions.strada. The store is chosen at run time
-# (Drogo::Dispatch::setup).
+# (Gelato::Dispatch::setup).
 
-use Drogo;
-use Drogo::Dispatch;
+use Gelato;
+use Gelato::Dispatch;
 
 func home(scalar $self) :Index {
     $self->r()->print("plain");

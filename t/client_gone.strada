@@ -1,4 +1,4 @@
-# Port of Drogo's t/client_gone.t
+# Port of Gelato's t/client_gone.t
 #
 # nginx dies with "ngx_http_perl_output() failed" from inside its write
 # calls when the client has disconnected. It is not an application error:
@@ -6,7 +6,7 @@
 # post-run cleanup still does.
 
 use Test;
-use Drogo;
+use Gelato;
 use Gone;
 
 package main;
@@ -34,7 +34,7 @@ func run(str $uri, str $failing) scalar {
 func main() int {
     Test::plan(22);
 
-    Drogo::Guts::set_warn_handler(func (str $message) { push(@warnings, $message); });
+    Gelato::Guts::set_warn_handler(func (str $message) { push(@warnings, $message); });
 
     my scalar $response = run("/", "");
     Test::is($response->{"output"}, "hello", "a normal request still writes its output");
@@ -50,7 +50,7 @@ func main() int {
     Test::is($Gone::ran{"cleanup"}, 1, "... cleanup ran once");
     Test::is_num(scalar(@warnings), 1, "... one warning");
     Test::like($warnings[0] // "", "client gone", "... saying the client went away");
-    Test::ok(!Drogo::Guts::get_error(), "... and no error is recorded");
+    Test::ok(!Gelato::Guts::get_error(), "... and no error is recorded");
 
     # the buffered response is written to a client that has gone
     $response = run("/", "print");
@@ -72,7 +72,7 @@ func main() int {
     $response = run("/broken", "");
     Test::is($Gone::ran{"error"}, 1, "a real failure still reaches the error handler");
     Test::is_num($response->{"status"}, 500, "... with its status");
-    Test::like(Drogo::Guts::get_error(), "real failure", "... and is recorded");
+    Test::like(Gelato::Guts::get_error(), "real failure", "... and is recorded");
 
     return Test::done_testing();
 }

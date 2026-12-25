@@ -1,6 +1,6 @@
 # Module objects for one tree of Strada modules (strada -M): every module
 # is compiled on its own, so a change to one module recompiles that module.
-# Used by the top-level Makefile for Drogo's own modules and by drogo.mk
+# Used by the top-level Makefile for Gelato's own modules and by gelato.mk
 # for an application's. Not meant to be included: it is run,
 #
 #   $(MAKE) -f mk/modules.mk FROM=lib TREE=build/lib STATE=build/lib.state objects

@@ -3,10 +3,10 @@
 #   make build/tracker.so
 #   cannoli --library ./build/tracker.so --dev -p 8090
 
-use Drogo;
-use Drogo::Server::Cannoli;
+use Gelato;
+use Gelato::Server::Cannoli;
 use Tracker;
 
 func cannoli_dispatch(scalar $c) str {
-    return Drogo::Server::Cannoli::dispatch($c, "Tracker");
+    return Gelato::Server::Cannoli::dispatch($c, "Tracker");
 }

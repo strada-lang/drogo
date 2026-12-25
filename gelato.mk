@@ -1,10 +1,10 @@
-# drogo.mk - build a Drogo application from module objects.
+# gelato.mk - build a Gelato application from module objects.
 #
 # An application's Makefile sets a few variables and includes this file:
 #
-#   DROGO = /path/to/drogo          # this checkout
+#   GELATO = /path/to/gelato          # this checkout
 #   APP   = shop                    # names build/shop.so and build/shop_http
-#   include $(DROGO)/drogo.mk
+#   include $(GELATO)/gelato.mk
 #
 # and gets
 #
@@ -14,10 +14,10 @@
 #   make clean    remove build/
 #
 # Every module is compiled on its own (strada -M), so changing one page
-# recompiles that page and links again. Drogo's own modules are compiled
-# once, into DROGO/build/lib, and shared by every application.
+# recompiles that page and links again. Gelato's own modules are compiled
+# once, into GELATO/build/lib, and shared by every application.
 #
-# Variables (all optional except DROGO):
+# Variables (all optional except GELATO):
 #   APP            output name (default: the directory's name)
 #   LIB            the application's modules (default: lib)
 #   CANNOLI_ENTRY  entry file of the Cannoli library (default: app_cannoli.strada)
@@ -31,8 +31,8 @@
 #   RUN_NOTE       a line printed before the server starts
 #   CLEAN          more things for `make clean` to remove
 
-ifndef DROGO
-$(error set DROGO to the Drogo checkout before including drogo.mk)
+ifndef GELATO
+$(error set GELATO to the Gelato checkout before including gelato.mk)
 endif
 
 APP           ?= $(notdir $(CURDIR))
@@ -53,13 +53,13 @@ PORT          ?= 8090
 CANNOLI_OK := $(shell test -x $(CANNOLI) && nm -D $(CANNOLI) 2>/dev/null | grep -q ' strada_attr_defer$$' && echo yes)
 SERVER     ?= $(if $(and $(CANNOLI_OK),$(CANNOLI_ENTRY)),cannoli,http)
 
-DROGO_TREE := $(DROGO)/build/lib
+GELATO_TREE := $(GELATO)/build/lib
 APP_TREE   := $(BUILD)/src
-MODULES_MK := $(DROGO)/mk/modules.mk
+MODULES_MK := $(GELATO)/mk/modules.mk
 MK_ARGS    := STRADA="$(STRADA)" OPT="$(OPT)" JOBS="$(JOBS)"
 
 APP_OBJECTS   := $(patsubst $(LIB)/%.strada,$(APP_TREE)/%.o,$(shell find $(LIB) -name '*.strada'))
-DROGO_OBJECTS := $(patsubst $(DROGO)/lib/%.strada,$(DROGO_TREE)/%.o,$(shell find $(DROGO)/lib -name '*.strada'))
+GELATO_OBJECTS := $(patsubst $(GELATO)/lib/%.strada,$(GELATO_TREE)/%.o,$(shell find $(GELATO)/lib -name '*.strada'))
 
 TARGETS := $(if $(CANNOLI_ENTRY),$(BUILD)/$(APP).so) $(if $(HTTP_ENTRY),$(BUILD)/$(APP)_http)
 
@@ -68,22 +68,22 @@ TARGETS := $(if $(CANNOLI_ENTRY),$(BUILD)/$(APP).so) $(if $(HTTP_ENTRY),$(BUILD)
 
 all: $(TARGETS)
 
-LINK_DEPS := $(APP_OBJECTS) $(DROGO_OBJECTS)
+LINK_DEPS := $(APP_OBJECTS) $(GELATO_OBJECTS)
 
-ifndef DROGO_LINKING
+ifndef GELATO_LINKING
 
-# Drogo's objects first (nothing to do once they are built), then the
+# Gelato's objects first (nothing to do once they are built), then the
 # application's, which read them.
 objects:
-	@$(MAKE) --no-print-directory -C $(DROGO) lib $(MK_ARGS)
+	@$(MAKE) --no-print-directory -C $(GELATO) lib $(MK_ARGS)
 	@$(MAKE) --no-print-directory -f $(MODULES_MK) $(MK_ARGS) \
-	  FROM=$(LIB) TREE=$(APP_TREE) STATE=$(BUILD)/state LPATH=$(DROGO_TREE) objects
+	  FROM=$(LIB) TREE=$(APP_TREE) STATE=$(BUILD)/state LPATH=$(GELATO_TREE) objects
 
 # Linking is decided by a second make, started once the objects are up to
 # date: this one looked at the object files before they were rebuilt, and
 # make does not look twice.
 $(TARGETS): objects
-	@$(MAKE) -s --no-print-directory DROGO_LINKING=1 $@
+	@$(MAKE) -s --no-print-directory GELATO_LINKING=1 $@
 
 else
 
@@ -98,7 +98,7 @@ objects:
 # kept in ~/.cache/strada/modules. Without it every link compiled them
 # again, about ten seconds. The first link after a compiler change fills
 # the cache and is slow, once.
-LINK := $(STRADA) $(OPT) --module-cache -L $(APP_TREE) -L $(DROGO_TREE)
+LINK := $(STRADA) $(OPT) --module-cache -L $(APP_TREE) -L $(GELATO_TREE)
 
 ifneq ($(CANNOLI_ENTRY),)
 $(BUILD)/$(APP).so: $(CANNOLI_ENTRY) $(LINK_DEPS)

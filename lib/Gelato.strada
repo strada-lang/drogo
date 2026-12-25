@@ -1,12 +1,12 @@
-package Drogo;
+package Gelato;
 version "0.27.0";
 
-# Drogo - lightweight web framework (a Strada port of the dispatcher of
+# Gelato - lightweight web framework (a Strada port of the dispatcher of
 # Perl's Drogo 0.27).
 #
 #   package Example::App;
-#   use Drogo;
-#   use Drogo::Dispatch;                 # makes this class a dispatch class
+#   use Gelato;
+#   use Gelato::Dispatch;                 # makes this class a dispatch class
 #
 #   func init(scalar $self) { $self->{"foo"} = "bar"; }
 #
@@ -40,58 +40,58 @@ version "0.27.0";
 #   func beavers(scalar $self) :ActionRegex('king/(.*)/snake/(.*)') { ... }
 #   func daily(scalar $self) :Path('reports/daily') { ... }
 #
-# Files of the project: use Drogo::Dispatch (static => { "assets" => "public" });
-# serves /assets/... from public/ (Drogo::Static), and
+# Files of the project: use Gelato::Dispatch (static => { "assets" => "public" });
+# serves /assets/... from public/ (Gelato::Static), and
 # $self->r()->send_file(PATH) sends one file from an action.
 #
 # Serving it: Example::App->handler("server" => $server) with a server
-# object (Drogo::Server::Cannoli, Drogo::Server::HTTPServer), or
+# object (Gelato::Server::Cannoli, Gelato::Server::HTTPServer), or
 # Example::App->handler("uri" => "/foo") for an in-memory test request.
 
-use Drogo::Guts;
-use Drogo::Cookie;
-use Drogo::Static;
-use Drogo::Routes;
-use Drogo::Debug;
-use Drogo::Session;
-use Drogo::Session::Memory;
-use Drogo::Dispatcher::Attributes;
-use Drogo::Dispatcher;
-use Drogo::Dispatch ();        # loaded only: Drogo itself is not a dispatch class
-use Drogo::Request;
-use Drogo::Response;
-use Drogo::RequestResponse;
-use Drogo::Server;
-use Drogo::Server::Test;
+use Gelato::Guts;
+use Gelato::Cookie;
+use Gelato::Static;
+use Gelato::Routes;
+use Gelato::Debug;
+use Gelato::Session;
+use Gelato::Session::Memory;
+use Gelato::Dispatcher::Attributes;
+use Gelato::Dispatcher;
+use Gelato::Dispatch ();        # loaded only: Gelato itself is not a dispatch class
+use Gelato::Request;
+use Gelato::Response;
+use Gelato::RequestResponse;
+use Gelato::Server;
+use Gelato::Server::Test;
 
 func VERSION() str { return "0.27"; }
 
-# Drogo::routes(CLASS) - what the application whose root class is CLASS
+# Gelato::routes(CLASS) - what the application whose root class is CLASS
 # answers: a list of { path, class, function, kind }, sorted by path.
-# Drogo::routes_text(CLASS) is the same as text, one route a line.
+# Gelato::routes_text(CLASS) is the same as text, one route a line.
 func routes(str $class) array {
-    my scalar $params = Drogo::Dispatch::params_for(Drogo::Dispatch::dispatch_class($class));
-    return Drogo::Routes::list($class, $params->{"mapping"}, $params->{"static"});
+    my scalar $params = Gelato::Dispatch::params_for(Gelato::Dispatch::dispatch_class($class));
+    return Gelato::Routes::list($class, $params->{"mapping"}, $params->{"static"});
 }
 
 func routes_text(str $class) str {
-    my scalar $params = Drogo::Dispatch::params_for(Drogo::Dispatch::dispatch_class($class));
-    return Drogo::Routes::text($class, $params->{"mapping"}, $params->{"static"});
+    my scalar $params = Gelato::Dispatch::params_for(Gelato::Dispatch::dispatch_class($class));
+    return Gelato::Routes::text($class, $params->{"mapping"}, $params->{"static"});
 }
 
-# Drogo::dispatch(CLASS, PARAMS...) - what `use Drogo::Dispatch (PARAMS);`
+# Gelato::dispatch(CLASS, PARAMS...) - what `use Gelato::Dispatch (PARAMS);`
 # does, for a class named at run time.
 func dispatch(str $class, hash %params) void {
-    Drogo::Dispatch::setup($class, %params);
+    Gelato::Dispatch::setup($class, %params);
 }
 
-# Drogo::attr(CLASS, "name", "Attribute") - what `func name(...) :Attribute`
+# Gelato::attr(CLASS, "name", "Attribute") - what `func name(...) :Attribute`
 # does, registered by hand.
 func attr(str $pack, str $name, ...@attributes) void {
-    Drogo::Dispatcher::Attributes::attr($pack, $name, @attributes);
+    Gelato::Dispatcher::Attributes::attr($pack, $name, @attributes);
 }
 
-# Drogo::attrs(CLASS, "name" => "Attribute", ...)
+# Gelato::attrs(CLASS, "name" => "Attribute", ...)
 func attrs(str $pack, ...@pairs) void {
-    Drogo::Dispatcher::Attributes::attrs($pack, @pairs);
+    Gelato::Dispatcher::Attributes::attrs($pack, @pairs);
 }

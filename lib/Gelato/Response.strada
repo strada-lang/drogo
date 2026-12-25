@@ -1,0 +1,29 @@
+package Gelato::Response;
+version "0.27.0";
+
+# Gelato::Response - what $self->response() / $self->res() returns.
+
+use Gelato::Guts;
+
+func new(scalar $class, scalar $owner = undef) scalar {
+    my hash %self = ();
+    return bless(\%self, "Gelato::Response");
+}
+
+# $res->print(...) - output via http.
+func print(scalar $self, ...@list) int { return Gelato::Guts::print($self, @list); }
+
+# $res->header_set("Name", "value") - set an output header.
+func header_set(scalar $self, scalar $key, scalar $value) void { Gelato::Guts::header_set($self, $key, $value); }
+
+# $res->header("text/plain") - set the content type.
+func header(scalar $self, scalar $value) void { Gelato::Guts::header($self, $value); }
+
+# $res->headers - hashref of the response headers.
+func headers(scalar $self) scalar { return Gelato::Guts::headers(); }
+
+# $res->location("url") - redirect.
+func location(scalar $self, scalar $url) void { Gelato::Guts::location($self, $url); }
+
+# $res->status(404) sets the status; without an argument returns it.
+func status(scalar $self, scalar $status = undef) scalar { return Gelato::Guts::status($self, $status); }

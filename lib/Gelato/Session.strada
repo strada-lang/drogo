@@ -1,10 +1,10 @@
-package Drogo::Session;
+package Gelato::Session;
 version "0.27.0";
 
-# Drogo::Session - data kept for one browser between requests. (An
+# Gelato::Session - data kept for one browser between requests. (An
 # addition to Perl's Drogo.)
 #
-#   use Drogo::Dispatch (session => 1);
+#   use Gelato::Dispatch (session => 1);
 #
 #   my scalar $s = $self->r()->session();
 #   $s->set("user", "ada");            # the browser gets its cookie now
@@ -13,7 +13,7 @@ version "0.27.0";
 #   $s->regenerate();                  # new id, same data: call it at sign-in
 #   $s->destroy();                     # sign out: data gone, cookie cleared
 #
-# The browser holds only an id (the cookie drogo_session: 48 hex digits,
+# The browser holds only an id (the cookie gelato_session: 48 hex digits,
 # HttpOnly, SameSite=Lax); the data is in a store on the server. A browser
 # gets an id the first time something is set, so visitors who are only
 # reading have no session and cost nothing. What was set is saved once,
@@ -23,19 +23,19 @@ version "0.27.0";
 # Settings: `session => 1` for the defaults, or a hash:
 #   store   where the data is: a store object, or a function that returns
 #           one (called once in each process, the first time a session is
-#           used). Default: Drogo::Session::File in
-#           $TMPDIR/drogo-sessions-UID.
+#           used). Default: Gelato::Session::File in
+#           $TMPDIR/gelato-sessions-UID.
 #   ttl     seconds a session lives after it was last saved (default
 #           604800, a week). One that is used past half of that is saved
 #           again and its cookie renewed, so it lasts while it is used.
-#   cookie  the cookie's name (default drogo_session)
+#   cookie  the cookie's name (default gelato_session)
 #   secure  1: the cookie is sent over https only
 #
 # Stores:
-#   Drogo::Session::File    a directory, one file a session. Works under
+#   Gelato::Session::File    a directory, one file a session. Works under
 #                           every server.
-#   Drogo::Session::DBI     a table of a database, through DBI.
-#   Drogo::Session::Memory  a hash of the process. For tests and a
+#   Gelato::Session::DBI     a table of a database, through DBI.
+#   Gelato::Session::Memory  a hash of the process. For tests and a
 #                           one-process server (HTTP::Server); under
 #                           Cannoli every worker would have its own.
 # A store is any object with these methods:
@@ -50,7 +50,7 @@ version "0.27.0";
 # count them, or end them all when the password changes
 # ($s->store()->remove_owned("ada")). In a database it is a column.
 
-use Drogo::Session::File;
+use Gelato::Session::File;
 
 our scalar $default_store = undef;
 our int $commits = 0;
@@ -61,14 +61,14 @@ our hash %made_stores = ();
 func default_store() scalar {
     unless (defined($default_store)) {
         my str $tmp = "" . (core::getenv("TMPDIR") // "/tmp");
-        $default_store = Drogo::Session::File->new(
-            "dir" => $tmp . "/drogo-sessions-" . core::getuid());
+        $default_store = Gelato::Session::File->new(
+            "dir" => $tmp . "/gelato-sessions-" . core::getuid());
     }
     return $default_store;
 }
 
 func store_of(scalar $given) scalar {
-    return Drogo::Session::default_store() unless defined($given);
+    return Gelato::Session::default_store() unless defined($given);
     return $given unless ref($given) eq "CODE";
 
     my str $key = "" . $given;
@@ -80,7 +80,7 @@ func valid_id(scalar $id) int {
     return (defined($id) && "" . $id =~ /^[0-9a-f]{48}$/) ? 1 : 0;
 }
 
-# Drogo::Session::start(SETTINGS, COOKIE VALUE) - the session of a
+# Gelato::Session::start(SETTINGS, COOKIE VALUE) - the session of a
 # request: the stored one when the cookie names one that has not expired,
 # else an empty one without an id. $self->r()->session() calls this.
 func start(scalar $settings, scalar $cookie_id) scalar {
@@ -91,13 +91,13 @@ func start(scalar $settings, scalar $cookie_id) scalar {
         "id"     => "",
         "data"   => {},
         "owner"  => "",
-        "store"  => Drogo::Session::store_of($cfg{"store"}),
+        "store"  => Gelato::Session::store_of($cfg{"store"}),
         "ttl"    => (defined($cfg{"ttl"}) ? int($cfg{"ttl"}) : 604800),
         "dirty"  => 0,
         "cookie" => ""
-    }, "Drogo::Session");
+    }, "Gelato::Session");
 
-    if (Drogo::Session::valid_id($cookie_id)) {
+    if (Gelato::Session::valid_id($cookie_id)) {
         my int $now = core::time();
         my scalar $row = $self->{"store"}->load("" . $cookie_id);
 
@@ -126,7 +126,7 @@ func _need_id(scalar $self) void {
 
 # The id, making one if the browser has none yet.
 func id(scalar $self) str {
-    Drogo::Session::_need_id($self);
+    Gelato::Session::_need_id($self);
     return $self->{"id"};
 }
 
@@ -145,7 +145,7 @@ func has(scalar $self, str $name) int {
 }
 
 func set(scalar $self, str $name, scalar $value) void {
-    Drogo::Session::_need_id($self);
+    Gelato::Session::_need_id($self);
     $self->{"data"}->{$name} = $value;
     $self->{"dirty"} = 1;
 }
@@ -175,7 +175,7 @@ func clear(scalar $self) void {
 # $s->owner("ada") names whose session this is; $s->owner() reads it.
 func owner(scalar $self, scalar $name = undef) str {
     if (defined($name)) {
-        Drogo::Session::_need_id($self);
+        Gelato::Session::_need_id($self);
         $self->{"owner"} = "" . $name;
         $self->{"dirty"} = 1;
     }
@@ -188,7 +188,7 @@ func owner(scalar $self, scalar $name = undef) str {
 func regenerate(scalar $self) void {
     $self->{"store"}->remove($self->{"id"}) unless $self->{"id"} eq "";
     $self->{"id"} = "";
-    Drogo::Session::_need_id($self);
+    Gelato::Session::_need_id($self);
 }
 
 # End the session: its data is removed from the store and the browser's
@@ -211,7 +211,7 @@ func ttl(scalar $self) int {
     return $self->{"ttl"};
 }
 
-# Write what changed to the store. Drogo calls it when the response is
+# Write what changed to the store. Gelato calls it when the response is
 # sent; a long-running action can call it earlier.
 func commit(scalar $self) void {
     return unless ($self->{"dirty"} && $self->{"id"} ne "");

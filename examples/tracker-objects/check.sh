@@ -32,13 +32,13 @@ run_checks() {   # $1 = label
 
     # this browser's form token: the cookie, and the same value sent back
     # with every POST
-    T=$(curl -s -c - $B/login | awk '$6 == "drogo_csrf" { print $7 }')
-    X="-b drogo_csrf=$T -H X-CSRF-Token:$T"
+    T=$(curl -s -c - $B/login | awk '$6 == "gelato_csrf" { print $7 }')
+    X="-b gelato_csrf=$T -H X-CSRF-Token:$T"
     is "${#T}" "32" "$l: a page with a form sets the token cookie"
-    has "$(curl -s -b "drogo_csrf=$T" $B/login)" "name=\"_csrf\" value=\"$T\"" "$l: and the form carries it"
+    has "$(curl -s -b "gelato_csrf=$T" $B/login)" "name=\"_csrf\" value=\"$T\"" "$l: and the form carries it"
     is "$(code -d 'user=ada&password=sandbox' $B/login)" "403" "$l: POST without the token: refused"
-    is "$(code -b "drogo_csrf=$T" -d "user=ada&password=sandbox&_csrf=00000000000000000000000000000000" $B/login)" "403" "$l: POST with another token: refused"
-    is "$(code -b "drogo_csrf=$T" -d "user=ada&password=sandbox&_csrf=$T" $B/login)" "303" "$l: token as a form field: accepted"
+    is "$(code -b "gelato_csrf=$T" -d "user=ada&password=sandbox&_csrf=00000000000000000000000000000000" $B/login)" "403" "$l: POST with another token: refused"
+    is "$(code -b "gelato_csrf=$T" -d "user=ada&password=sandbox&_csrf=$T" $B/login)" "303" "$l: token as a form field: accepted"
     has "$(curl -s $B/)" "<b>3</b> open, <b>1</b> closed" "$l: dashboard (Tracker)"
     is "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' $B/issues)" "302 $B/issues/" "$l: auto_redirect"
     has "$(curl -s $B/issues/)" "CSV export should quote commas" "$l: list (Tracker::issues)"
@@ -62,7 +62,7 @@ run_checks() {   # $1 = label
     has "$(curl -s -w ' %{http_code}' $B/api/issues/boom | tr '\n' ' ')" 'on purpose.* 500' "$l: API error handler (overridden)"
     is "$(code $X -d 'title=x' $B/api/issues/)" "401" "$l: API create needs a user"
 
-    # files of public/, served by Drogo (static => { "static" => "public" })
+    # files of public/, served by Gelato (static => { "static" => "public" })
     is "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' $B/static/tracker.css)" "200 text/css; charset=utf-8" "$l: static file, type from the extension"
     is "$(curl -s $B/static/tracker.css | cmp -s - public/tracker.css && echo same)" "same" "$l: static file, byte for byte"
     lm=$(curl -s -D - -o /dev/null $B/static/tracker.css | tr -d '\r' | sed -n 's/^[Ll]ast-[Mm]odified: //p')
@@ -81,16 +81,16 @@ run_checks() {   # $1 = label
     # accounts and sessions (SQLite)
     is "$(code $B/admin/)" "403" "$l: admin refused when signed out (mapping -> Tracker::Admin)"
     is "$(code -c $jar $X -d 'user=ada&password=wrong' $B/login)" "401" "$l: wrong password"
-    is "$(grep -c drogo_session $jar)" "0" "$l: and no cookie"
+    is "$(grep -c gelato_session $jar)" "0" "$l: and no cookie"
     is "$(code -c $jar $X -d 'user=nobody&password=sandbox' $B/login)" "401" "$l: unknown name"
     is "$(curl -s -c $jar -o /dev/null -w '%{http_code} %{redirect_url}' $X -d 'user=ada&password=sandbox&next=/issues/' $B/login)" "303 $B/issues/" "$l: sign in, back to where it was asked"
-    has "$(grep drogo_session $jar)" "#HttpOnly_" "$l: the session cookie is HttpOnly"
+    has "$(grep gelato_session $jar)" "#HttpOnly_" "$l: the session cookie is HttpOnly"
     has "$(curl -s -b $jar $B/)" "signed in as <b>ada</b>" "$l: session found in init"
     is "$(code $B/issues/)" "200" "$l: a visitor who is not signed in"
-    is "$(curl -s -D - -o /dev/null $B/issues/ | grep -ci 'set-cookie: drogo_session')" "0" "$l: gets no session"
+    is "$(curl -s -D - -o /dev/null $B/issues/ | grep -ci 'set-cookie: gelato_session')" "0" "$l: gets no session"
     is "$(code -b $jar $B/admin/)" "403" "$l: admin refused for ada"
     is "$(code -b $jar $B/admin/users/)" "403" "$l: accounts page too (inherited before_action)"
-    is "$(code -b 'drogo_session=000000000000000000000000000000000000000000000000' $B/admin/)" "403" "$l: a made-up token is nobody"
+    is "$(code -b 'gelato_session=000000000000000000000000000000000000000000000000' $B/admin/)" "403" "$l: a made-up token is nobody"
     is "$(curl -s -o /dev/null -w '%{redirect_url}' $X -d 'user=ada&password=sandbox&next=//evil.example/' $B/login)" "$B/" "$l: next leaves the site: ignored"
 
     is "$(curl -s -b $jar -o /dev/null -w '%{http_code} %{redirect_url}' $X -d 'title=From+the+check&body=a%2Cb' $B/issues/create)" "303 $B/issues/5" "$l: create an issue"
@@ -109,15 +109,15 @@ run_checks() {   # $1 = label
     has "$(curl -s -b $j2 $B/account)" "Signed in as <b>zoe</b> (user), 1 session" "$l: registered and signed in"
     is "$(code $B/account)" "303" "$l: account page needs a session"
     is "$(code -b $j2 $X -d 'current=nope&new=second-pass' $B/account)" "400" "$l: password change needs the current one"
-    old=$(grep drogo_session $j2 | awk '{print $7}')
+    old=$(grep gelato_session $j2 | awk '{print $7}')
     is "$(code -b $j2 -c $j2 $X -d 'current=first-pass&new=second-pass' $B/account)" "200" "$l: password changed"
-    is "$(code -b "drogo_session=$old" $B/account)" "303" "$l: the old session is signed out"
+    is "$(code -b "gelato_session=$old" $B/account)" "303" "$l: the old session is signed out"
     has "$(curl -s -b $j2 $B/account)" "<b>zoe</b>" "$l: the new one works"
     is "$(code $X -d 'user=zoe&password=first-pass' $B/login)" "401" "$l: old password refused"
     is "$(code $X -d 'user=zoe&password=second-pass' $B/login)" "303" "$l: new password accepted"
-    tok=$(grep drogo_session $j2 | awk '{print $7}')
+    tok=$(grep gelato_session $j2 | awk '{print $7}')
     is "$(code -b $j2 $B/logout)" "303" "$l: sign out"
-    is "$(code -b "drogo_session=$tok" $B/account)" "303" "$l: the token is dead after signing out"
+    is "$(code -b "gelato_session=$tok" $B/account)" "303" "$l: the token is dead after signing out"
 
     # user management
     is "$(code -c $jar $X -d 'user=admin&password=sandbox' $B/login)" "303" "$l: sign in as admin"

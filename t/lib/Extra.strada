@@ -1,11 +1,11 @@
 package Extra;
 
 # For t/extras.strada. Its parameters are set at run time
-# (Drogo::Dispatch::setup), so one class is tested with and without csrf
+# (Gelato::Dispatch::setup), so one class is tested with and without csrf
 # and debug.
 
-use Drogo;
-use Drogo::Dispatch;
+use Gelato;
+use Gelato::Dispatch;
 use Extra::sub;
 
 our array @calls = ();

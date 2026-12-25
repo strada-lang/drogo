@@ -1,11 +1,11 @@
-# Drogo for Strada
+# Gelato for Strada
 #
 #   make test          unit tests (in-memory test server)
 #   make integration   the test apps served by Cannoli (.so) and HTTP::Server
 #   make example       build/example_app.so (Cannoli) and build/example_http
 #   make check         both test targets
-#   make lib           Drogo's modules as objects in build/lib, for applications
-#                      that include drogo.mk (they run this themselves)
+#   make lib           Gelato's modules as objects in build/lib, for applications
+#                      that include gelato.mk (they run this themselves)
 #   make -C examples/tracker run   a whole application, served as a sandbox
 
 STRADA  ?= strada
@@ -15,7 +15,7 @@ OPT     ?= -O1
 
 .PHONY: test integration check example lib clean
 
-# Each module compiled once, on its own; an application built with drogo.mk
+# Each module compiled once, on its own; an application built with gelato.mk
 # links these and compiles only its own modules.
 lib:
 	@$(MAKE) --no-print-directory -f mk/modules.mk STRADA="$(STRADA)" OPT="$(OPT)" \

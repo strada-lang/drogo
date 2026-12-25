@@ -1,9 +1,9 @@
-package Drogo::Cookie;
+package Gelato::Cookie;
 version "0.27.0";
 
-use Drogo::Guts;
+use Gelato::Guts;
 
-# Drogo::Cookie - cookies, through $self->r()->cookie():
+# Gelato::Cookie - cookies, through $self->r()->cookie():
 #
 #   $self->r()->cookie()->set("-name" => "foo", "-value" => "bar");
 #   my hash %cookies = $self->r()->cookie()->read();
@@ -17,7 +17,7 @@ use Drogo::Guts;
 
 func new(scalar $class, scalar $ns = undef) scalar {
     my hash %self = ();
-    return bless(\%self, "Drogo::Cookie");
+    return bless(\%self, "Gelato::Cookie");
 }
 
 # Escape as CGI::escape does: everything but [a-zA-Z0-9_.~-].
@@ -90,7 +90,7 @@ func relative_seconds(scalar $when) scalar {
 # CGI's expiry notation -> "Wdy, DD Mon YYYY HH:MM:SS GMT". A literal date
 # is passed through.
 func expires_date(scalar $when) str {
-    my scalar $offset = Drogo::Cookie::relative_seconds($when);
+    my scalar $offset = Gelato::Cookie::relative_seconds($when);
     return "" . $when unless defined($offset);
 
     my hash %tm = core::gmtime(core::time() + $offset);
@@ -117,19 +117,19 @@ func as_string(hash %given) str {
     my scalar $value = $p{"value"};
     my str $value_text = "";
     if (ref($value) eq "ARRAY") {
-        my array @escaped = map { Drogo::Cookie::escape($_); } @{$value};
+        my array @escaped = map { Gelato::Cookie::escape($_); } @{$value};
         $value_text = join("&", @escaped);
     } else {
-        $value_text = Drogo::Cookie::escape($value);
+        $value_text = Gelato::Cookie::escape($value);
     }
 
-    my array @parts = (Drogo::Cookie::escape($p{"name"}) . "=" . $value_text);
+    my array @parts = (Gelato::Cookie::escape($p{"name"}) . "=" . $value_text);
 
     push(@parts, "domain=" . $p{"domain"}) if $p{"domain"};
     push(@parts, "path=" . (defined($p{"path"}) ? $p{"path"} : "/"));
-    push(@parts, "expires=" . Drogo::Cookie::expires_date($p{"expires"})) if defined($p{"expires"});
+    push(@parts, "expires=" . Gelato::Cookie::expires_date($p{"expires"})) if defined($p{"expires"});
     if (defined($p{"max-age"})) {
-        my scalar $age = Drogo::Cookie::relative_seconds($p{"max-age"});
+        my scalar $age = Gelato::Cookie::relative_seconds($p{"max-age"});
         push(@parts, "max-age=" . (defined($age) ? $age : $p{"max-age"}));
     }
     push(@parts, "secure") if $p{"secure"};
@@ -142,13 +142,13 @@ func as_string(hash %given) str {
 # $cookie->set("-name" => "foo", "-value" => "bar") - set a cookie. May be
 # called more than once per response; each call adds a Set-Cookie header.
 func set(scalar $self, hash %params) void {
-    Drogo::Guts::header_add(undef, "Set-Cookie", Drogo::Cookie::as_string(%params));
+    Gelato::Guts::header_add(undef, "Set-Cookie", Gelato::Cookie::as_string(%params));
 }
 
 # my hash %cookies = $cookie->read() - all the request's cookies, name =>
 # object with name() and value().
 func read(scalar $self) {
-    my scalar $cookies = Drogo::Guts::header_in(undef, "cookie");
+    my scalar $cookies = Gelato::Guts::header_in(undef, "cookie");
 
     my hash %found = ();
     return %found unless (defined($cookies) && length($cookies));
@@ -161,23 +161,23 @@ func read(scalar $self) {
         my ($key, $value) = split(/=/, $pair, 2);
         next unless (defined($key) && defined($value));
 
-        my str $name = Drogo::Cookie::unescape($key);
+        my str $name = Gelato::Cookie::unescape($key);
 
         # a name that repeats keeps its first value, as CGI::Cookie does
         next if exists($found{$name});
 
-        my array @values = map { Drogo::Cookie::unescape($_); } split(/[&;]/, $value);
-        $found{$name} = Drogo::Cookie::Value::new("Drogo::Cookie::Value", $name, \@values);
+        my array @values = map { Gelato::Cookie::unescape($_); } split(/[&;]/, $value);
+        $found{$name} = Gelato::Cookie::Value::new("Gelato::Cookie::Value", $name, \@values);
     }
 
     return %found;
 }
 
-package Drogo::Cookie::Value;
+package Gelato::Cookie::Value;
 
 func new(scalar $class, str $name, scalar $values) scalar {
     my hash %self = ("name" => $name, "values" => $values);
-    return bless(\%self, "Drogo::Cookie::Value");
+    return bless(\%self, "Gelato::Cookie::Value");
 }
 
 func name(scalar $self) str { return $self->{"name"}; }

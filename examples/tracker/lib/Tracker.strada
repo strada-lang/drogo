@@ -4,7 +4,7 @@ package Tracker;
 # the hooks every request runs through (init, cleanup, error,
 # bad_dispatch), which the classes below inherit.
 
-use Drogo;
+use Gelato;
 use Tracker::Page;
 use Tracker::Store;
 use Tracker::Users;
@@ -29,7 +29,7 @@ extends Tracker::Page;
 #                   (Tracker::Users::sessions makes the store)
 #   debug           with TRACKER_DEBUG=1 in the environment, exceptions
 #                   and missing pages are explained in the browser
-use Drogo::Dispatch (
+use Gelato::Dispatch (
     auto_redirect  => 1,
     mapping        => { admin => "Tracker::Admin" },
     static         => { "static" => (core::getenv("TRACKER_PUBLIC") // "public") },
@@ -105,7 +105,7 @@ func home(scalar $self) :Index {
 }
 
 # Sign $name in: the session gets a new id (one planted in the browser
-# before is then worth nothing) and is marked as $name's. Drogo sends the
+# before is then worth nothing) and is marked as $name's. Gelato sends the
 # cookie: HttpOnly, so scripts in the page cannot read it.
 func sign_in(scalar $self, str $name) void {
     my scalar $session = $self->r()->session();

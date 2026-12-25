@@ -1,10 +1,10 @@
-package Drogo::Static;
+package Gelato::Static;
 version "0.27.0";
 
-# Drogo::Static - files served from directories of the project. (An
+# Gelato::Static - files served from directories of the project. (An
 # addition to Perl's Drogo, which leaves files to the web server.)
 #
-#   use Drogo::Dispatch (static => { "assets" => "public" });
+#   use Gelato::Dispatch (static => { "assets" => "public" });
 #
 # serves /assets/css/site.css from public/css/site.css. A key is a path
 # prefix (without slashes at its ends); a value is a directory, or one
@@ -29,7 +29,7 @@ version "0.27.0";
 #   - anything that, symbolic links followed, lies outside the directory
 #   - anything that is not a regular file
 #
-# The functions here find the file; Drogo::Guts::send_file sends it.
+# The functions here find the file; Gelato::Guts::send_file sends it.
 
 # The longest key of $static that $path starts with, as
 # { "file" => PATH } or { "miss" => REASON }; undef when no key applies.
@@ -67,7 +67,7 @@ func lookup(scalar $static, str $path, scalar $root = undef) scalar {
         $target = $root . "/" . $target;
     }
 
-    my scalar $file = Drogo::Static::resolve($target, $rest);
+    my scalar $file = Gelato::Static::resolve($target, $rest);
     return { "file" => $file } if defined($file);
 
     return { "miss" => "no file for '" . $rest . "' under " . $target
@@ -162,7 +162,7 @@ func content_type(str $path) str {
     return "application/octet-stream";
 }
 
-# Drogo::Static::set_type("md", "text/markdown; charset=utf-8")
+# Gelato::Static::set_type("md", "text/markdown; charset=utf-8")
 func set_type(str $ext, str $type) void {
     $types{lc($ext)} = $type;
 }

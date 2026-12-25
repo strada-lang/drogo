@@ -1,16 +1,16 @@
-package Drogo::Server::Cannoli;
+package Gelato::Server::Cannoli;
 version "0.27.0";
 
-# Drogo::Server::Cannoli - serve a Drogo application from Cannoli, as a
+# Gelato::Server::Cannoli - serve a Gelato application from Cannoli, as a
 # handler library.
 #
 #   # myapp.strada               strada --shared -L lib myapp.strada -o myapp.so
-#   use Drogo;                   cannoli --library ./myapp.so
-#   use Drogo::Server::Cannoli;
+#   use Gelato;                   cannoli --library ./myapp.so
+#   use Gelato::Server::Cannoli;
 #   use MyApp;
 #
 #   func cannoli_dispatch(scalar $c) str {
-#       return Drogo::Server::Cannoli::dispatch($c, "MyApp");
+#       return Gelato::Server::Cannoli::dispatch($c, "MyApp");
 #   }
 #
 # The server object wraps Cannoli's request object $c ($self->server()
@@ -18,18 +18,18 @@ version "0.27.0";
 # uri() is the part after the prefix and script_name() the prefix.
 #
 # Responses:
-#   - an ordinary action (output collected by Drogo, sent when the action
+#   - an ordinary action (output collected by Gelato, sent when the action
 #     returns) becomes one response with a Content-Length;
 #   - an action that streams ($self->r()->start_stream(), or
 #     dispatching(0) and $self->server()->print(...)) gets a chunked
 #     response: each print() is written to the client as one chunk and
 #     nothing is kept. When the client has gone, print() throws
-#     "drogo-client-gone", which ends the action.
+#     "gelato-client-gone", which ends the action.
 
-use Drogo::Server;
-use Drogo::Guts;
+use Gelato::Server;
+use Gelato::Guts;
 
-extends Drogo::Server;
+extends Gelato::Server;
 
 func new(scalar $class, scalar $c) scalar {
     my hash %self = (
@@ -38,13 +38,13 @@ func new(scalar $class, scalar $c) scalar {
         "started"   => 0,     # the chunked response has begun
         "gone"      => 0      # a write failed: the client is gone
     );
-    return bless(\%self, "Drogo::Server::Cannoli");
+    return bless(\%self, "Gelato::Server::Cannoli");
 }
 
-# Drogo::Server::Cannoli::dispatch($c, "MyApp") - answer Cannoli's request
-# with the Drogo application class. Returns $c->done().
+# Gelato::Server::Cannoli::dispatch($c, "MyApp") - answer Cannoli's request
+# with the Gelato application class. Returns $c->done().
 func dispatch(scalar $c, str $class) str {
-    my scalar $server = Drogo::Server::Cannoli::new("Drogo::Server::Cannoli", $c);
+    my scalar $server = Gelato::Server::Cannoli::new("Gelato::Server::Cannoli", $c);
 
     $class->handler("server" => $server);
     $server->finish();
@@ -83,7 +83,7 @@ func header_in(scalar $self, scalar $what) scalar {
     return $c->header("" . $what);
 }
 
-# Requests with a body go through Drogo's body handler (form parameters).
+# Requests with a body go through Gelato's body handler (form parameters).
 func process_request_method(scalar $self, scalar $coderef) int {
     my str $method = $self->request_method();
     return 0 unless ($method eq "POST" || $method eq "PUT" || $method eq "PATCH");
@@ -102,7 +102,7 @@ func variable(scalar $self, scalar $key, scalar $value = undef) scalar {
 }
 
 func unescape(scalar $self, scalar $string) str {
-    return Drogo::Server::uri_unescape($string);
+    return Gelato::Server::uri_unescape($string);
 }
 
 # status(404) sets the response status; without an argument returns it.
@@ -139,7 +139,7 @@ func send_http_header(scalar $self, scalar $type = undef) void {
     $self->{"c"}->content_type("" . $type) if (defined($type) && length($type));
 }
 
-# A complete response body (Drogo's buffered output): one response with a
+# A complete response body (Gelato's buffered output): one response with a
 # Content-Length.
 func send_buffered(scalar $self, scalar $type, scalar $body) void {
     $self->send_http_header($type);
@@ -151,7 +151,7 @@ func send_buffered(scalar $self, scalar $type, scalar $body) void {
 func print(scalar $self, scalar $data = undef) void {
     return unless (defined($data) && length($data));
 
-    die("drogo-client-gone: the client closed the connection\n") if $self->{"gone"};
+    die("gelato-client-gone: the client closed the connection\n") if $self->{"gone"};
 
     my scalar $c = $self->{"c"};
 
@@ -166,7 +166,7 @@ func print(scalar $self, scalar $data = undef) void {
 
     if ($c->write_chunk("" . $data) < 0) {
         $self->{"gone"} = 1;
-        die("drogo-client-gone: the client closed the connection\n");
+        die("gelato-client-gone: the client closed the connection\n");
     }
 }
 
@@ -180,7 +180,7 @@ func finish(scalar $self) void {
     }
 }
 
-# What Drogo hands back at the end of a dispatch: OK (0), or a bare HTTP
+# What Gelato hands back at the end of a dispatch: OK (0), or a bare HTTP
 # status (500 from a missing handler), which becomes the response status.
 func server_return(scalar $self, scalar $what = undef) scalar {
     if ($what && $what >= 100 && !$self->{"started"}) {

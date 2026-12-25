@@ -1,4 +1,4 @@
-# Tracker: a small issue tracker on Drogo for Strada.
+# Tracker: a small issue tracker on Gelato for Strada.
 #
 #   make            build build/tracker.so (Cannoli) and build/tracker_http
 #   make run        start the sandbox on http://127.0.0.1:8090/
@@ -9,7 +9,7 @@
 # Overridable: STRADA, CANNOLI, PORT, CHECK_PORT, DATA,
 #   SERVER=cannoli|http  (default: Cannoli when it is there)
 
-DROGO       ?= ../..
+GELATO       ?= ../..
 STRADA_TREE ?= $(HOME)/p/strada-lang
 STRADA      ?= $(shell test -x $(STRADA_TREE)/strada && echo $(STRADA_TREE)/strada || echo strada)
 CANNOLI     ?= $(HOME)/p/cannoli/cannoli
@@ -18,8 +18,8 @@ CHECK_PORT  ?= 18090
 DATA        ?= var/sandbox.json
 SERVER      ?= $(shell test -x $(CANNOLI) && echo cannoli || echo http)
 
-FLAGS   := -O1 -L $(DROGO)/lib -L lib
-SOURCES := $(shell find lib $(DROGO)/lib -name '*.strada')
+FLAGS   := -O1 -L $(GELATO)/lib -L lib
+SOURCES := $(shell find lib $(GELATO)/lib -name '*.strada')
 
 .PHONY: all run sandbox reset check clean
 

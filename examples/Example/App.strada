@@ -2,8 +2,8 @@ package Example::App;
 
 # The application of Drogo's synopsis (perldoc Drogo), in Strada.
 
-use Drogo;
-use Drogo::Dispatch;
+use Gelato;
+use Gelato::Dispatch;
 
 func init(scalar $self) {
     $self->{"foo"} = "bar";
@@ -25,7 +25,7 @@ func primary(scalar $self) :Index {
     # $self->r() is a shared response/request object
     # $self->request() / req() gives a request object
     # $self->response() / res() gives a response object
-    # $self->dispatcher() returns the drogo object
+    # $self->dispatcher() returns the gelato object
     # $self->server() is a server object
 
     $self->r()->header("text/html");   # default

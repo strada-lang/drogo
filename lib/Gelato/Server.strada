@@ -1,9 +1,9 @@
-package Drogo::Server;
+package Gelato::Server;
 version "0.27.0";
 
-# Drogo::Server - shared methods for server implementations.
+# Gelato::Server - shared methods for server implementations.
 #
-# A server object gives Drogo one request and takes its response:
+# A server object gives Gelato one request and takes its response:
 #   uri() args() request_body() request_method() remote_addr()
 #   header_in(NAME) header_out(NAME, VALUE) send_http_header(TYPE)
 #   status([CODE]) print(TEXT) rflush() unescape(TEXT)
@@ -23,7 +23,7 @@ func post_limit(scalar $self) int {
 # building absolute paths such as redirects. Empty by default.
 func script_name(scalar $self) str { return ""; }
 
-# Drogo::Server::uri_unescape($text) - undo %XX escapes (URI::Escape's
+# Gelato::Server::uri_unescape($text) - undo %XX escapes (URI::Escape's
 # uri_unescape). The result is UTF-8 text when the bytes are valid UTF-8.
 func uri_unescape(scalar $string) str {
     return "" unless defined($string);

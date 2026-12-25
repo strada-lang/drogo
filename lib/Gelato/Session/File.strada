@@ -1,11 +1,11 @@
-package Drogo::Session::File;
+package Gelato::Session::File;
 version "0.27.0";
 
-# Drogo::Session::File - sessions as files of one directory, a file a
+# Gelato::Session::File - sessions as files of one directory, a file a
 # session, named by its id. The default store: it needs nothing set up
 # and every worker process of a server sees the same sessions.
 #
-#   Drogo::Session::File->new(dir => "var/sessions")
+#   Gelato::Session::File->new(dir => "var/sessions")
 #
 # The directory is made (mode 0700) when it is not there. A file is
 # written under another name and renamed, so a reader never sees half of
@@ -16,14 +16,14 @@ use JSON;
 
 func new(scalar $class, hash %p) scalar {
     my str $dir = "" . ($p{"dir"} // "");
-    die("Drogo::Session::File: no dir given\n") if $dir eq "";
-    return bless({ "dir" => $dir, "made" => 0 }, "Drogo::Session::File");
+    die("Gelato::Session::File: no dir given\n") if $dir eq "";
+    return bless({ "dir" => $dir, "made" => 0 }, "Gelato::Session::File");
 }
 
 func dir(scalar $self) str {
     unless ($self->{"made"}) {
         core::mkdir($self->{"dir"}, 448) unless -d $self->{"dir"};
-        die("Drogo::Session::File: cannot make the directory " . $self->{"dir"} . "\n")
+        die("Gelato::Session::File: cannot make the directory " . $self->{"dir"} . "\n")
             unless -d $self->{"dir"};
         $self->{"made"} = 1;
     }
@@ -49,37 +49,37 @@ func read_file(str $file) scalar {
 }
 
 func load(scalar $self, str $id) scalar {
-    return undef unless Drogo::Session::File::ok_id($id);
+    return undef unless Gelato::Session::File::ok_id($id);
 
-    my scalar $row = Drogo::Session::File::read_file($self->dir() . "/" . $id);
+    my scalar $row = Gelato::Session::File::read_file($self->dir() . "/" . $id);
     return undef unless defined($row);
     return [$row->{"d"}, int($row->{"e"}), "" . ($row->{"o"} // "")];
 }
 
 func save(scalar $self, str $id, scalar $data, int $expires, str $owner) void {
-    return unless Drogo::Session::File::ok_id($id);
+    return unless Gelato::Session::File::ok_id($id);
 
     my str $file = $self->dir() . "/" . $id;
     my str $tmp  = $file . "." . core::getpid() . ".tmp";
 
     unless (core::spew($tmp, JSON::encode({ "e" => $expires, "o" => $owner, "d" => $data }))) {
-        die("Drogo::Session::File: cannot write " . $tmp . "\n");
+        die("Gelato::Session::File: cannot write " . $tmp . "\n");
     }
     core::chmod($tmp, 384);
     core::rename($tmp, $file);
 }
 
 func remove(scalar $self, str $id) void {
-    return unless Drogo::Session::File::ok_id($id);
+    return unless Gelato::Session::File::ok_id($id);
     core::unlink($self->dir() . "/" . $id);
 }
 
 func sweep(scalar $self) void {
     my int $now = core::time();
     foreach my str $name (core::readdir($self->dir())) {
-        next unless Drogo::Session::File::ok_id($name);
+        next unless Gelato::Session::File::ok_id($name);
         my str $file = $self->{"dir"} . "/" . $name;
-        my scalar $row = Drogo::Session::File::read_file($file);
+        my scalar $row = Gelato::Session::File::read_file($file);
         core::unlink($file) if (!defined($row) || int($row->{"e"}) < $now);
     }
 }
@@ -87,9 +87,9 @@ func sweep(scalar $self) void {
 func remove_owned(scalar $self, str $owner) int {
     my int $n = 0;
     foreach my str $name (core::readdir($self->dir())) {
-        next unless Drogo::Session::File::ok_id($name);
+        next unless Gelato::Session::File::ok_id($name);
         my str $file = $self->{"dir"} . "/" . $name;
-        my scalar $row = Drogo::Session::File::read_file($file);
+        my scalar $row = Gelato::Session::File::read_file($file);
         next unless (defined($row) && "" . ($row->{"o"} // "") eq $owner);
         core::unlink($file);
         $n = $n + 1;
@@ -101,8 +101,8 @@ func count_owned(scalar $self, str $owner) int {
     my int $now = core::time();
     my int $n = 0;
     foreach my str $name (core::readdir($self->dir())) {
-        next unless Drogo::Session::File::ok_id($name);
-        my scalar $row = Drogo::Session::File::read_file($self->{"dir"} . "/" . $name);
+        next unless Gelato::Session::File::ok_id($name);
+        my scalar $row = Gelato::Session::File::read_file($self->{"dir"} . "/" . $name);
         next unless (defined($row) && "" . ($row->{"o"} // "") eq $owner);
         $n = $n + 1 if int($row->{"e"}) >= $now;
     }

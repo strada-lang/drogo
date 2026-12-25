@@ -1,10 +1,10 @@
 package TestApp;
 
-use Drogo;
+use Gelato;
 
 our array @calls = ();
 
-use Drogo::Dispatch;
+use Gelato::Dispatch;
 
 func init(scalar $self) {
     push(@calls, "init");

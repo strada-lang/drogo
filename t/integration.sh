@@ -18,8 +18,8 @@ has()  { if printf '%s' "$1" | grep -qi -- "$2"; then ok "$3"; else nok "$3" "no
 hasnt(){ if printf '%s' "$1" | grep -qi -- "$2"; then nok "$3" "unexpected '$2'"; else ok "$3"; fi; }
 
 mkdir -p build
-$STRADA --shared -L lib -L t/lib t/cannoli_app.strada -o build/drogo_test_app.so || exit 1
-$STRADA -L lib -L t/lib t/http_app.strada -o build/drogo_http_app || exit 1
+$STRADA --shared -L lib -L t/lib t/cannoli_app.strada -o build/gelato_test_app.so || exit 1
+$STRADA -L lib -L t/lib t/http_app.strada -o build/gelato_http_app || exit 1
 
 common() {   # $1 = base url, $2 = label
     b=$1; l=$2
@@ -51,7 +51,7 @@ chunk 3
     has "$h" "^X-Stream: yes" "$l: headers before the stream"
     has "$h" "^Set-Cookie: s=1" "$l: cookie before the stream"
     # auto_redirect: local_dispatch answers through the server object itself
-    h=$(curl -si -H 'X-Drogo-App: Redirecting' $b/sub)
+    h=$(curl -si -H 'X-Gelato-App: Redirecting' $b/sub)
     has "$h" "^HTTP/1.1 302" "$l: auto_redirect status"
     has "$h" "^Location: /sub/" "$l: auto_redirect location"
     # an action that never sets a status while writing the response itself
@@ -62,7 +62,7 @@ chunk 3
 
 # --- Cannoli -----------------------------------------------------------------
 if [ -x "$CANNOLI" ]; then
-    "$CANNOLI" --library ./build/drogo_test_app.so --dev -p $CPORT >build/cannoli.log 2>&1 &
+    "$CANNOLI" --library ./build/gelato_test_app.so --dev -p $CPORT >build/cannoli.log 2>&1 &
     cpid=$!
     i=0; until curl -s -o /dev/null http://127.0.0.1:$CPORT/ || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done
     b=http://127.0.0.1:$CPORT
@@ -107,7 +107,7 @@ else
 fi
 
 # --- HTTP::Server --------------------------------------------------------------
-./build/drogo_http_app $HPORT >build/http_app.log 2>&1 &
+./build/gelato_http_app $HPORT >build/http_app.log 2>&1 &
 hpid=$!
 i=0; until curl -s -o /dev/null http://127.0.0.1:$HPORT/ || [ $i -ge 50 ]; do sleep 0.1; i=$((i+1)); done
 b=http://127.0.0.1:$HPORT

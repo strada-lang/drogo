@@ -1,7 +1,7 @@
-use Drogo;
+use Gelato;
 
 package Smoke;
-use Drogo::Dispatch;
+use Gelato::Dispatch;
 func home(scalar $self) :Index { $self->r()->print("index"); }
 func hi(scalar $self) :Action { $self->r()->print("hi " . $self->r()->param("n")); }
 func moo(scalar $self) :ActionMatch { $self->r()->print(join("/", $self->r()->matches())); }

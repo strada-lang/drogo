@@ -2,11 +2,11 @@ package IsaApp;
 
 # Perl: use base 'SomeBase'; use Drogo::Dispatch;
 use SomeBase;
-use Drogo;
+use Gelato;
 
 extends SomeBase;
 
-use Drogo::Dispatch;
+use Gelato::Dispatch;
 
 func home(scalar $self) :Index { $self->r()->print($self->inherited_method()); }
 

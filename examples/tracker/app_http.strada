@@ -5,13 +5,13 @@
 #   ./build/tracker_http --seed      write the sample data and accounts and leave
 
 use HTTP::Server;
-use Drogo;
-use Drogo::Server::HTTPServer;
+use Gelato;
+use Gelato::Server::HTTPServer;
 use Tracker;
 
 func main(int $argc, array @argv) int {
     if ($argc > 1 && $argv[1] eq "--routes") {
-        print(Drogo::routes_text("Tracker"));
+        print(Gelato::routes_text("Tracker"));
         return 0;
     }
 
@@ -29,7 +29,7 @@ func main(int $argc, array @argv) int {
         "Host" => "0.0.0.0",
         "Port" => $port
     );
-    Drogo::Server::HTTPServer::mount($srv, "Tracker");
+    Gelato::Server::HTTPServer::mount($srv, "Tracker");
 
     say("Tracker sandbox: http://127.0.0.1:" . $srv->port() . "/");
     $srv->run();

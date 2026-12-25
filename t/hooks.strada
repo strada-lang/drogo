@@ -1,7 +1,7 @@
-# Port of Drogo's t/hooks.t
+# Port of Gelato's t/hooks.t
 
 use Test;
-use Drogo;
+use Gelato;
 use TestApp;
 
 package main;
@@ -18,7 +18,7 @@ func main() int {
     Test::plan(20);
 
     my array @warnings = ();
-    Drogo::Guts::set_warn_handler(func (str $message) { push(@warnings, $message); });
+    Gelato::Guts::set_warn_handler(func (str $message) { push(@warnings, $message); });
 
     # init runs before the action and cleanup after it
     @TestApp::calls = ();

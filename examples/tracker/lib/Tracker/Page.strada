@@ -2,7 +2,7 @@ package Tracker::Page;
 
 # What every page class of the application inherits: the layout, escaping,
 # the signed-in user, form fields, redirects. Not a dispatch class itself:
-# Tracker extends it and becomes one with `use Drogo::Dispatch`.
+# Tracker extends it and becomes one with `use Gelato::Dispatch`.
 #
 #   Tracker::Page
 #     Tracker                    /            (dispatch class)
@@ -14,7 +14,7 @@ package Tracker::Page;
 
 use Tracker::Store;
 
-# Short names for what Drogo's request object does: text made safe for
+# Short names for what Gelato's request object does: text made safe for
 # HTML, a trimmed form field, is this a POST, answer with a redirect.
 func h(scalar $self, scalar $text) str {
     return $self->r()->escape_html($text);

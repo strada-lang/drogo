@@ -1,7 +1,7 @@
-# Port of Drogo's t/attributes.t
+# Port of Gelato's t/attributes.t
 
 use Test;
-use Drogo;
+use Gelato;
 use TestApp;
 
 package main;
@@ -18,27 +18,27 @@ func main() int {
     Test::ok(!exists($flags->{"init"}), "plain subs are not dispatchable");
 
     # Perl: attributes::get(\&TestApp::dash)
-    my array @dash = Drogo::Dispatcher::Attributes::get("TestApp", "dash");
+    my array @dash = Gelato::Dispatcher::Attributes::get("TestApp", "dash");
     Test::is(join("|", @dash), "action_regex-dash-(\\d+)-(\\w+)", "attributes get reports the stored flag");
-    my array @init = Drogo::Dispatcher::Attributes::get("TestApp", "init");
+    my array @init = Gelato::Dispatcher::Attributes::get("TestApp", "init");
     Test::is_num(scalar(@init), 0, "attributes get is empty for plain subs");
 
     # an invalid ActionRegex dies when it is registered
     my str $err = "";
     try {
-        Drogo::attr("BadRegex", "broken", "ActionRegex('[unclosed')");
+        Gelato::attr("BadRegex", "broken", "ActionRegex('[unclosed')");
     } catch ($e) {
         $err = "" . $e;
     }
     Test::like($err, "Invalid ActionRegex", "invalid ActionRegex is rejected");
 
-    # what Strada calls for `func name(...) :Attribute`: Drogo's attributes
+    # what Strada calls for `func name(...) :Attribute`: Gelato's attributes
     # are recorded, anything else is handed back (Strada then stops the
     # program, naming the function)
-    my array @left = Drogo::Dispatcher::Attributes::MODIFY_CODE_ATTRIBUTES("ByHand", "page", undef,
+    my array @left = Gelato::Dispatcher::Attributes::MODIFY_CODE_ATTRIBUTES("ByHand", "page", undef,
         "Action", "Acton", "Path('a/b')", "Cached(60)");
-    Test::is(join("|", @left), "Acton|Cached(60)", "attributes Drogo does not know are handed back");
-    my array @page = Drogo::Dispatcher::Attributes::get("ByHand", "page");
+    Test::is(join("|", @left), "Acton|Cached(60)", "attributes Gelato does not know are handed back");
+    my array @page = Gelato::Dispatcher::Attributes::get("ByHand", "page");
     Test::is(join("|", @page), "path-a/b", "the known ones are recorded");
 
     return Test::done_testing();

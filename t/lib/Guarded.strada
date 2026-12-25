@@ -4,11 +4,11 @@ package Guarded;
 # one, and a class below that inherits it. Guarded has no bad_dispatch on
 # purpose (the test reads the warning for a path with no page).
 
-use Drogo;
+use Gelato;
 
 our array @calls = ();
 
-use Drogo::Dispatch;
+use Gelato::Dispatch;
 use Guarded::vault;
 use Guarded::vault::deep;
 use Guarded::open;

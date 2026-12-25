@@ -1,6 +1,6 @@
 # Tracker
 
-A small issue tracker: a complete Drogo application in several modules
+A small issue tracker: a complete Gelato application in several modules
 whose classes subclass each other.
 
 ```
@@ -21,11 +21,11 @@ in `var/sandbox.json` and the accounts and sessions in an SQLite database,
 
 - **Passwords** are stored as crypt(3) hashes (SHA-512, salted), made and
   checked by Strada's `crypt` module. The password itself is never stored.
-- **Sessions are Drogo's** (`session => { store => ... }` on the `use
-  Drogo::Dispatch` line). The store is `Drogo::Session::DBI` on the same
+- **Sessions are Gelato's** (`session => { store => ... }` on the `use
+  Gelato::Dispatch` line). The store is `Gelato::Session::DBI` on the same
   SQLite connection as the accounts, so the rows are in that database's
-  `drogo_sessions` table, with the account's name in the `owner` column.
-  The browser holds only the id: the cookie `drogo_session` (48 random
+  `gelato_sessions` table, with the account's name in the `owner` column.
+  The browser holds only the id: the cookie `gelato_session` (48 random
   hex digits, HttpOnly, SameSite=Lax, seven days).
 - **Signing in** gives the session a new id and marks it as the
   account's; `Tracker::init` reads the owner on every request. Signing
@@ -65,16 +65,16 @@ Tracker::Page                 layout, escaping, user, fields, redirect   (plain 
       Tracker::Admin::users   /admin/users/  /admin/users/create  /admin/users/NAME/role ...
 Tracker::Store                the JSON file (not a page class)
 Tracker::Users                accounts in SQLite, and the session store (not a page class)
-public/tracker.css            served by Drogo at /static/tracker.css
+public/tracker.css            served by Gelato at /static/tracker.css
 ```
 
 What each one shows:
 
-- **`Tracker`** has the one `use Drogo::Dispatch (...)` line of the
+- **`Tracker`** has the one `use Gelato::Dispatch (...)` line of the
   application, and the hooks every request runs through: `init` (finds
   the signed-in user from the session), `cleanup` (writes a log
   line), `error`, `bad_dispatch`. The same line has `static => { "static"
-  => "public" }`, which makes Drogo serve the style sheet.
+  => "public" }`, which makes Gelato serve the style sheet.
   Its subclasses are dispatch classes because they extend it; their
   functions carry attributes with no further set-up.
 - **`Tracker::issues`** is found by its name: `/issues/...` looks in
@@ -83,12 +83,12 @@ What each one shows:
   actions and calls its parent's `matching()`. The CSV is sent with
   `start_stream`.
 - **`Tracker::Admin`** guards all its pages with one `before_action`,
-  which Drogo runs before every action of the class.
+  which Gelato runs before every action of the class.
 - **`Tracker::Admin::users`** extends it and so inherits the guard without
   a line of its own.
 - **`Tracker::api`** overrides `init` (calling `SUPER::init`) and `error`,
   so its whole part of the tree answers in JSON. Its `:ActionRegex('^.+$')`
-  catches unknown API paths: Drogo asks the deepest class first and walks
+  catches unknown API paths: Gelato asks the deepest class first and walks
   back, so `Tracker::api::issues` is asked before it.
 - **`Tracker::Admin`** is reached through `mapping => { admin =>
   "Tracker::Admin" }`, for a class that is not named by its path.

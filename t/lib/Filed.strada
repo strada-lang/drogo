@@ -1,10 +1,10 @@
 package Filed;
 
 # For t/static.strada: its static directories are set at run time
-# (Drogo::Dispatch::setup), once the test has made them.
+# (Gelato::Dispatch::setup), once the test has made them.
 
-use Drogo;
-use Drogo::Dispatch;
+use Gelato;
+use Gelato::Dispatch;
 
 func error(scalar $self) {
     $self->r()->status(500);

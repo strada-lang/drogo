@@ -1,7 +1,7 @@
-# Port of Drogo's t/dispatch.t
+# Port of Gelato's t/dispatch.t
 
 use Test;
-use Drogo;
+use Gelato;
 use Foo;
 
 package main;

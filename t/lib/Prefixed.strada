@@ -1,8 +1,8 @@
 package Prefixed;
 
-use Drogo;
+use Gelato;
 
-use Drogo::Dispatch (app_path => "/app");
+use Gelato::Dispatch (app_path => "/app");
 
 func home(scalar $self) :Index { $self->r()->print("prefixed index"); }
 func thing(scalar $self) :Action { $self->r()->print("thing"); }
