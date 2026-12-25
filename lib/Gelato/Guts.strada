@@ -297,9 +297,11 @@ func start_stream(scalar $self = undef, scalar $content_type = undef) void {
 #   - Range with one byte range: 206 and that part (416 when it lies
 #     outside the file). If-Range must name the ETag or the date, else the
 #     whole file is sent.
-# Up to 256 KB is sent as an ordinary response (with a Content-Length);
-# more is streamed in 64 KB pieces, as after start_stream, and is never
-# whole in memory.
+# Up to 256 KB is sent as an ordinary response (with a Content-Length).
+# More is never whole in memory: a server that can send a part of a file
+# itself (Cannoli with $c->send_file_range) is handed the file, and the
+# response has a Content-Length; otherwise it is streamed in 64 KB
+# pieces, as after start_stream.
 #
 # PATH is used as given: for a path that comes from a request, find the
 # file with Gelato::Static::resolve(DIRECTORY, REQUESTED), which refuses
@@ -378,6 +380,19 @@ func send_file(scalar $self, scalar $path, scalar $content_type = undef) int {
         my str $data = $count > 0 ? core::fread($fh, $count) : "";
         core::close($fh);
         Gelato::Guts::print(undef, $data);
+        return 1;
+    }
+
+    # A server that can send a part of a file itself does: the response
+    # then has a Content-Length and the file goes from disk to the client.
+    # (Only when nothing else was printed: the file is the whole body.)
+    my scalar $server = Gelato::Guts::server();
+    if (!$request_data{"streaming"} && Gelato::Guts::auto_header() && Gelato::Guts::dispatching()
+        && length("" . ($request_data{"output"} // "")) == 0
+        && $server->can("can_send_file_range") && $server->can_send_file_range())
+    {
+        core::close($fh);
+        $request_data{"file_range"} = [$file, $first, $count];
         return 1;
     }
 
@@ -703,6 +718,7 @@ func _reset_request_data(scalar $r, scalar $params) void {
     $request_data{"args"}          = $args;
     $request_data{"request_parts"} = $params->{"request_parts"};
     $request_data{"parsed_args"}   = undef;
+    $request_data{"file_range"}    = undef;
 }
 
 # Run a block of application code. Returns true when the block completed
@@ -1184,6 +1200,19 @@ func process_auto_header(scalar $self = undef) void {
     Gelato::Guts::_send_headers($server);
 
     my scalar $content_type = $headers->{"Content-Type"};
+
+    # send_file left a large file to the server
+    my scalar $range = $request_data{"file_range"};
+    if (defined($range) && length("" . ($request_data{"output"} // "")) == 0) {
+        if ($server->send_file_range($content_type, $range->[0], $range->[1], $range->[2])) {
+            Gelato::Guts::flush();
+            return;
+        }
+        # the file went away since: an empty answer, and say so
+        Gelato::Guts::_warn("Gelato: " . $range->[0] . " could not be sent: it changed after send_file\n");
+    } elsif (defined($range)) {
+        Gelato::Guts::_warn("Gelato: output printed after send_file replaces the file " . $range->[0] . "\n");
+    }
 
     if ($server->can("send_buffered")) {
         $server->send_buffered($content_type, $request_data{"output"});

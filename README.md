@@ -284,11 +284,11 @@ Not in Perl's Drogo; each is described in its own section below or above.
 
 ### Not ported
 
-- `Gelato::MultiPart` (multipart/form-data uploads). `request_part` /
+- `Drogo::MultiPart` (multipart/form-data uploads). `request_part` /
   `request_parts` are there, and a server module with a `request_parts`
   method can supply the parts.
-- `Gelato::Server::Nginx`, `Gelato::Server::PSGI`, `bin/gelato`,
-  `Gelato::LoadModules`.
+- `Drogo::Server::Nginx`, `Drogo::Server::PSGI`, `bin/drogo`,
+  `Drogo::LoadModules`.
 - `auto_import` is accepted and ignored: a compiled program already holds
   every module (`use` them).
 - `error_stack` is always empty: a Strada exception is caught after the
@@ -333,8 +333,11 @@ directory the server was started in. A request for a directory gets its
   line runs them (those of the root class) for files too, so a guard
   there covers the files; or send a guarded file from an action with
   `send_file`.
-- A file up to 256 KB is an ordinary response with a `Content-Length`; a
-  larger one is streamed in 64 KB pieces, without a `Content-Length`
+- A file up to 256 KB is an ordinary response with a `Content-Length`. A
+  larger one is never whole in memory. Cannoli (2026-12-25 or later,
+  with `$c->send_file_range`) is handed the file: it sends it from disk,
+  with a `Content-Length`. Under an older Cannoli and under other
+  servers it is streamed in 64 KB pieces, without a `Content-Length`
   (see Streaming for what each server does with that). A HEAD request
   gets the headers with the file's length, and the file is not read.
 
@@ -458,7 +461,7 @@ examples/tracker-objects/             the same application, its own copy, built 
 
 ```
 make test          # 477 unit tests: dispatch, attributes, mapping, hooks, before_action, static, extras, sessions, fixes, params, cookies, stream, client_gone
-make integration   # 57 checks with curl against Cannoli (.so) and HTTP::Server
+make integration   # 68 checks with curl against Cannoli (.so) and HTTP::Server
 make example       # build/example_app.so, build/example_http
 ```
 

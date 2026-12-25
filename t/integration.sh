@@ -21,6 +21,11 @@ mkdir -p build
 $STRADA --shared -L lib -L t/lib t/cannoli_app.strada -o build/gelato_test_app.so || exit 1
 $STRADA -L lib -L t/lib t/http_app.strada -o build/gelato_http_app || exit 1
 
+# a file too large for an ordinary response (send_file streams it or hands
+# it to the server)
+head -c 3000000 /dev/urandom > build/big.bin
+GELATO_TEST_FILE=$PWD/build/big.bin; export GELATO_TEST_FILE
+
 common() {   # $1 = base url, $2 = label
     b=$1; l=$2
     is "$(curl -s $b/)" "index" "$l: index"
@@ -56,6 +61,12 @@ chunk 3
     has "$h" "^Location: /sub/" "$l: auto_redirect location"
     # an action that never sets a status while writing the response itself
     is "$(curl -s -o /dev/null -w '%{http_code}' $b/raw)" "200" "$l: hand-written response defaults to 200"
+    # send_file with a large file: all of it, and a part of it
+    curl -s -o build/big.out $b/bigfile
+    if cmp -s build/big.out build/big.bin; then ok "$l: a 3 MB file arrives whole"; else nok "$l: a 3 MB file arrives whole"; fi
+    curl -s -o build/big.out -r 1000000-1999999 $b/bigfile
+    if tail -c +1000001 build/big.bin | head -c 1000000 | cmp -s - build/big.out; then ok "$l: a 1 MB range of it"; else nok "$l: a 1 MB range of it"; fi
+    is "$(curl -s -o /dev/null -w '%{http_code}' -r 1000000-1999999 $b/bigfile)" "206" "$l: the range is answered 206"
     # HEAD: headers only, and the connection is still usable afterwards
     is "$(curl -s -I "$b/stream?n=3" "$b/stream?n=3" -o /dev/null -o /dev/null -w '%{http_code}/%{size_download} ')" "201/0 201/0 " "$l: two HEADs on a streaming action"
 }
@@ -77,6 +88,21 @@ if [ -x "$CANNOLI" ]; then
     h=$(curl -si "$b/stream?n=2")
     has "$h" "^Transfer-Encoding: chunked" "cannoli: streamed response is chunked"
     hasnt "$h" "^Content-Length" "cannoli: streamed response has no Content-Length"
+
+    # a large file is handed to Cannoli ($c->send_file_range): it has a
+    # length, is not chunked, and the server does not hold it
+    if grep -q send_file_range "$(dirname "$CANNOLI")/src/cannoli_obj.strada" 2>/dev/null || [ -n "$CANNOLI_FILE_RANGE" ]; then
+        h=$(curl -s -D- -o /dev/null $b/bigfile)
+        has "$h" "^Content-Length: 3000000" "cannoli: a large file has a Content-Length"
+        hasnt "$h" "^Transfer-Encoding" "cannoli: a large file is not chunked"
+        h=$(curl -s -D- -o /dev/null -r 1000000-1999999 $b/bigfile)
+        has "$h" "^Content-Length: 1000000" "cannoli: a range has its own Content-Length"
+        has "$h" "^Content-Range: bytes 1000000-1999999/3000000" "cannoli: and a Content-Range"
+        h=$(curl -sI $b/bigfile)
+        has "$h" "^Content-Length: 3000000" "cannoli: HEAD of a large file has its length"
+    else
+        echo "# this Cannoli has no send_file_range: large files are chunked (not checked)"
+    fi
 
     # chunks arrive while the action is still running: with 300 ms between
     # 4 chunks, the first bytes must be there long before the last

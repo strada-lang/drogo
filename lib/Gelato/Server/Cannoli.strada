@@ -146,6 +146,19 @@ func send_buffered(scalar $self, scalar $type, scalar $body) void {
     $self->{"c"}->body_set(defined($body) ? "" . $body : "");
 }
 
+# Can a part of a file be the response body, sent by Cannoli from disk? A
+# Cannoli that has $c->send_file_range (2026-12-25 or later) can.
+func can_send_file_range(scalar $self) int {
+    return UNIVERSAL::can($self->{"c"}, "send_file_range") ? 1 : 0;
+}
+
+# $length bytes of the file $path from $offset as the body, with a
+# Content-Length. Returns 0 when Cannoli refuses the file or the range.
+func send_file_range(scalar $self, scalar $type, str $path, int $offset, int $length) int {
+    $self->send_http_header($type);
+    return $self->{"c"}->send_file_range($path, $offset, $length) ? 1 : 0;
+}
+
 # Write to the client now: starts a chunked response on the first call and
 # sends each call's text as one chunk.
 func print(scalar $self, scalar $data = undef) void {

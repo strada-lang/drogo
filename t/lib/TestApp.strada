@@ -167,6 +167,14 @@ func raw(scalar $self) :Action {
     $self->server()->print("raw");
 }
 
+# a file named by the environment (t/integration.sh makes a large one)
+func bigfile(scalar $self) :Action {
+    unless ($self->r()->send_file("" . (core::getenv("GELATO_TEST_FILE") // ""))) {
+        $self->r()->status(404);
+        $self->r()->print("no file");
+    }
+}
+
 func stream_boom(scalar $self) :Action {
     $self->r()->start_stream("text/plain");
     $self->r()->print("partial\n");
