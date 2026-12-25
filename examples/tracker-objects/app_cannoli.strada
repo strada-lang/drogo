@@ -1,0 +1,12 @@
+# The tracker as a Cannoli handler library (what `make run` serves).
+#
+#   make build/tracker.so
+#   cannoli --library ./build/tracker.so --dev -p 8091
+
+use Drogo;
+use Drogo::Server::Cannoli;
+use Tracker;
+
+func cannoli_dispatch(scalar $c) str {
+    return Drogo::Server::Cannoli::dispatch($c, "Tracker");
+}

@@ -1,21 +1,27 @@
 # Tracker, built from module objects
 
-The application of `../tracker`, from the same source files, built the
-way a larger project wants: every module is compiled on its own
-(`strada -M`), and changing one page recompiles that page and links again.
+A small issue tracker on Drogo, built the way a larger project wants:
+every module is compiled on its own (`strada -M`), and changing one page
+recompiles that page and links again.
+
+It is a complete application of its own: sources in `lib/`, two entry
+files, `public/`, its checks, its build directory and its sandbox data.
+`../tracker` is the same application built as one program; the two share
+nothing but Drogo, and a change in one does not reach the other.
 
 ```
-make run        # builds, creates the sandbox, serves http://127.0.0.1:8090/
+make run        # builds, creates the sandbox, serves http://127.0.0.1:8091/
 make reset      # put the sample data back
-make check      # ../tracker's 77 curl checks against this build, on both servers
+make check      # 77 curl checks, on HTTP::Server and under Cannoli
 ```
 
-There is no source here, and almost no Makefile: it names the application
-and includes Drogo's `drogo.mk`, which does the building. The tracker's
-10 modules (`../tracker/lib`) are compiled into `build/src`; Drogo's own 14
-are compiled once into `../../build/lib` and shared with every other
-application built this way. Edit a page in `../tracker/lib` and run `make`
-here.
+There is almost no Makefile: it names the application and includes
+Drogo's `drogo.mk`, which does the building. The tracker's 10 modules
+(`lib/`) are compiled into `build/src`; Drogo's own 14 are compiled once
+into `../../build/lib` and shared with every other application built this
+way. Edit a page in `lib/` and run `make`.
+
+Sign in as `ada`, `grace`, `linus` or `admin`, password `sandbox`.
 
 ## What a change costs
 
@@ -30,9 +36,9 @@ Measured on this build (2 cores, `-O1`):
 | first build of the application, Drogo's objects already built | the 10 tracker modules, twice | 6 s |
 | first build of Drogo's objects (once per checkout and compiler) | its 14 modules, twice | 10 s |
 
-Times are without ccache; with it they are lower. `../tracker` compiles
-the whole program, for the library and again for the `HTTP::Server`
-binary, whatever changed: 25 s for the same one-page change.
+Times are without ccache; with it they are lower. Built as one program
+(the library, and again the `HTTP::Server` binary), the same one-page
+change costs 25 s.
 
 A first build compiles every module twice: the first time there are no
 objects to read, so each compile reads the other modules' sources; the
@@ -62,8 +68,8 @@ them again, 10 s each time.
   rule. `mk/modules.mk` runs make over the objects in steps: first the
   modules whose own source changed (so the others then find their objects
   new), then passes until one compiles nothing.
-- The two entry files (`../tracker/app_cannoli.strada`,
-  `app_http.strada`) are compiled against the objects and link them in.
+- The two entry files (`app_cannoli.strada`, `app_http.strada`) are
+  compiled against the objects and link them in.
 
 ## Rules for modules that are compiled on their own
 
@@ -80,3 +86,69 @@ them again, 10 s each time.
   a Cannoli built before 2026-12-24 lacks. The Makefile looks for it and
   serves with `HTTP::Server` when it is missing; rebuild Cannoli with the
   current Strada to get it.
+
+## Accounts
+
+- **Passwords** are stored as crypt(3) hashes (SHA-512, salted), made and
+  checked by Strada's `crypt` module. The password itself is never stored.
+- **Signing in** makes a session: 48 random hex digits in the `sessions`
+  table, sent as the cookie `tracker_session` (HttpOnly, SameSite=Lax,
+  seven days). `Tracker::init` looks the token up on every request.
+  Signing out deletes the session, so a copied cookie stops working.
+- **`/register`** creates an account, **`/account`** changes one's own
+  password (which signs out the account's other sessions).
+- **`/admin/users/`** is for admins: list, create, make admin or user, set
+  a password, delete. The last admin cannot be removed or demoted.
+- Each server process opens its own SQLite connection on first use, so it
+  works the same under Cannoli's worker processes and in the single
+  `HTTP::Server` process. It needs SQLite support in Strada (`./configure`
+  finds `libsqlite3-dev`) and libcrypt.
+- Not there, because this is a sandbox: protection against forged form
+  posts beyond SameSite, a limit on sign-in attempts, the `secure` cookie
+  flag (it is served over plain HTTP).
+
+## The classes
+
+```
+Tracker::Page                 layout, escaping, user, fields, redirect   (plain class)
+  Tracker                     /  /login  /logout  /register  /account  /status/health  (dispatch class)
+    Tracker::issues           /issues/  /issues/create  /issues/12  /issues/12/close
+      Tracker::issues::export /issues/export/ (CSV stream)  /issues/export/json
+    Tracker::api              /api/   and a catch-all for unknown API paths
+      Tracker::api::issues    /api/issues/  /api/issues/12
+    Tracker::Admin            /admin/  /admin/reset  /admin/boom
+      Tracker::Admin::users   /admin/users/  /admin/users/create  /admin/users/NAME/role ...
+Tracker::Store                the JSON file (not a page class)
+Tracker::Users                accounts and sessions in SQLite (not a page class)
+public/tracker.css            served by Drogo at /static/tracker.css
+```
+
+What each one shows:
+
+- **`Tracker`** has the one `use Drogo::Dispatch (...)` line of the
+  application, and the hooks every request runs through: `init` (finds
+  the signed-in user from the session cookie), `cleanup` (writes a log
+  line), `error`, `bad_dispatch`. The same line has `static => { "static"
+  => "public" }`, which makes Drogo serve the style sheet.
+  Its subclasses are dispatch classes because they extend it; their
+  functions carry attributes with no further set-up.
+- **`Tracker::issues`** is found by its name: `/issues/...` looks in
+  `Tracker::issues`. `:Index`, `:Action` and `:ActionRegex` with captures.
+- **`Tracker::issues::export`** is a subclass of a subclass. It adds two
+  actions and calls its parent's `matching()`. The CSV is sent with
+  `start_stream`.
+- **`Tracker::Admin`** guards all its pages with one `before_action`,
+  which Drogo runs before every action of the class.
+- **`Tracker::Admin::users`** extends it and so inherits the guard without
+  a line of its own.
+- **`Tracker::api`** overrides `init` (calling `SUPER::init`) and `error`,
+  so its whole part of the tree answers in JSON. Its `:ActionRegex('^.+$')`
+  catches unknown API paths: Drogo asks the deepest class first and walks
+  back, so `Tracker::api::issues` is asked before it.
+- **`Tracker::Admin`** is reached through `mapping => { admin =>
+  "Tracker::Admin" }`, for a class that is not named by its path.
+- **`section()`** is overridden in each branch; the inherited layout calls
+  it to mark the current navigation entry.
+
+`app_cannoli.strada` and `app_http.strada` are the two entry points, a
+dozen lines each.

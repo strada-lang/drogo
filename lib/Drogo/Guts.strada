@@ -5,8 +5,8 @@ version "0.27.0";
 #
 # A port of Drogo::Guts (Drogo 0.27, Perl). It owns the per-request state
 # (output buffer, headers, status, parameters), runs the request lifecycle
-# (init, action, cleanup, error handler) and offers the methods an action
-# calls through $self->r().
+# (init, before_action, action, cleanup, error handler) and offers the
+# methods an action calls through $self->r().
 #
 # The state is process-global, as in Drogo: one request at a time per
 # process.

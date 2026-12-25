@@ -1,0 +1,154 @@
+package Tracker::Store;
+
+# The sandbox's data: one JSON file, read for every request and rewritten
+# under a lock, so any number of server processes can share it.
+#
+#   { "next_id": 5,
+#     "issues": [ { "id", "title", "body", "state", "author", "created",
+#                   "comments": [ { "author", "text", "created" } ] } ] }
+#
+# The file is $TRACKER_DATA, or var/sandbox.json under the directory the
+# server was started in. A missing file is created with the sample data.
+
+use JSON;
+
+our str $file = "";
+
+func path() str {
+    if ($file eq "") {
+        my scalar $env = core::getenv("TRACKER_DATA");
+        if (defined($env) && $env ne "") {
+            $file = "" . $env;
+        } else {
+            $file = "var/sandbox.json";
+        }
+    }
+    return $file;
+}
+
+func sample_issue(int $id, str $title, str $body, str $state, str $author, int $age) scalar {
+    return {
+        "id"       => $id,
+        "title"    => $title,
+        "body"     => $body,
+        "state"    => $state,
+        "author"   => $author,
+        "created"  => core::time() - $age,
+        "comments" => []
+    };
+}
+
+func seed() scalar {
+    my scalar $one = Tracker::Store::sample_issue(1, "Login page loses the return address",
+        "Sign in from /issues/3 and you land on the dashboard instead of the issue.",
+        "open", "ada", 7200);
+    push(@{ $one->{"comments"} }, {
+        "author" => "grace", "text" => "Happens for me too, on every page.",
+        "created" => core::time() - 3600
+    });
+
+    my scalar $two = Tracker::Store::sample_issue(2, "CSV export should quote commas",
+        "Titles such as \"Fix, then ship\" break the columns.", "open", "grace", 5400);
+
+    my scalar $three = Tracker::Store::sample_issue(3, "Add a JSON API",
+        "GET /api/issues/ and POST /api/issues/ would cover the dashboard.",
+        "closed", "linus", 86400);
+    push(@{ $three->{"comments"} }, {
+        "author" => "ada", "text" => "Done: see /api/.", "created" => core::time() - 4000
+    });
+
+    my scalar $four = Tracker::Store::sample_issue(4, "Dark mode", "Just the stylesheet.",
+        "open", "linus", 600);
+
+    return { "next_id" => 5, "issues" => [$one, $two, $three, $four] };
+}
+
+func save(scalar $db) void {
+    my str $tmp = Tracker::Store::path() . ".tmp." . core::getpid();
+    unless (core::spew($tmp, JSON::encode($db))) {
+        die("Tracker::Store: cannot write " . $tmp . " (does its directory exist?)");
+    }
+    core::rename($tmp, Tracker::Store::path());
+}
+
+func load() scalar {
+    unless (-f Tracker::Store::path()) {
+        Tracker::Store::save(Tracker::Store::seed());
+    }
+    my scalar $db = JSON::decode(core::slurp(Tracker::Store::path()));
+    unless (ref($db) eq "HASH") {
+        die("Tracker::Store: " . Tracker::Store::path() . " is not a sandbox file");
+    }
+    return $db;
+}
+
+# update(func ($db) { ...change $db...; return VALUE; }) - read, change and
+# write back while holding the lock. Returns what the function returned.
+func update(scalar $change) scalar {
+    my scalar $lock = core::open(Tracker::Store::path() . ".lock", "a");
+    unless (defined($lock)) {
+        die("Tracker::Store: cannot open the lock file beside " . Tracker::Store::path());
+    }
+    core::flock(core::fileno($lock), 2);
+
+    my scalar $db = Tracker::Store::load();
+    my scalar $result = $change->($db);
+    Tracker::Store::save($db);
+
+    core::flock(core::fileno($lock), 8);
+    core::close($lock);
+    return $result;
+}
+
+# Back to the sample data.
+func reset() void {
+    Tracker::Store::update(func (scalar $db) {
+        my scalar $fresh = Tracker::Store::seed();
+        $db->{"next_id"} = $fresh->{"next_id"};
+        $db->{"issues"}  = $fresh->{"issues"};
+        return 1;
+    });
+}
+
+func find(scalar $db, scalar $id) scalar {
+    foreach my scalar $issue (@{ $db->{"issues"} }) {
+        return $issue if $issue->{"id"} == int($id);
+    }
+    return undef;
+}
+
+func add_issue(str $title, str $body, str $author) int {
+    my scalar $id = Tracker::Store::update(func (scalar $db) {
+        my int $new_id = $db->{"next_id"};
+        $db->{"next_id"} = $new_id + 1;
+        push(@{ $db->{"issues"} }, {
+            "id" => $new_id, "title" => $title, "body" => $body, "state" => "open",
+            "author" => $author, "created" => core::time(), "comments" => []
+        });
+        return $new_id;
+    });
+    return int($id);
+}
+
+# 1 when the issue exists.
+func set_state(int $id, str $state) int {
+    my scalar $found = Tracker::Store::update(func (scalar $db) {
+        my scalar $issue = Tracker::Store::find($db, $id);
+        return 0 unless defined($issue);
+        $issue->{"state"} = $state;
+        return 1;
+    });
+    return int($found);
+}
+
+func add_comment(int $id, str $author, str $text) int {
+    my scalar $found = Tracker::Store::update(func (scalar $db) {
+        my scalar $issue = Tracker::Store::find($db, $id);
+        return 0 unless defined($issue);
+        push(@{ $issue->{"comments"} }, {
+            "author" => $author, "text" => $text, "created" => core::time()
+        });
+        return 1;
+    });
+    return int($found);
+}

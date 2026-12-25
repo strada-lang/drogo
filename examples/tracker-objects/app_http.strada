@@ -1,0 +1,31 @@
+# The tracker on Strada's own HTTP::Server: one process, no Cannoli needed.
+#
+#   ./build/tracker_http [PORT]      serve (default port 8091)
+#   ./build/tracker_http --seed      write the sample data and accounts and leave
+
+use HTTP::Server;
+use Drogo;
+use Drogo::Server::HTTPServer;
+use Tracker;
+
+func main(int $argc, array @argv) int {
+    if ($argc > 1 && $argv[1] eq "--seed") {
+        Tracker::Store::reset();
+        Tracker::Users::reset();
+        say("sample data written to " . Tracker::Store::path());
+        say("sample accounts written to " . Tracker::Users::path());
+        return 0;
+    }
+
+    my int $port = $argc > 1 ? int($argv[1]) : 8091;
+
+    my scalar $srv = HTTP::Server->new(
+        "Host" => "0.0.0.0",
+        "Port" => $port
+    );
+    Drogo::Server::HTTPServer::mount($srv, "Tracker");
+
+    say("Tracker sandbox: http://127.0.0.1:" . $srv->port() . "/");
+    $srv->run();
+    return 0;
+}

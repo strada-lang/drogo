@@ -1,0 +1,135 @@
+package Tracker::issues;
+
+# /issues/... : the class is named by the path. A subclass of Tracker, so
+# init, cleanup, error and bad_dispatch are Tracker's, and the page
+# helpers are Tracker::Page's.
+
+use Tracker;
+extends Tracker;
+
+use Tracker::Store;
+
+use Tracker::issues::export;
+
+func section(scalar $self) str {
+    return "Issues";
+}
+
+# The issues in a state ("open", "closed"; anything else: all), newest
+# first. Tracker::issues::export uses it too.
+func matching(scalar $self, str $state) array {
+    my array @found = ();
+    foreach my scalar $issue (@{ $self->db()->{"issues"} }) {
+        next if ($state eq "open" || $state eq "closed") && $issue->{"state"} ne $state;
+        push(@found, $issue);
+    }
+    @found = sort { $b->{"id"} <=> $a->{"id"}; } @found;
+    return @found;
+}
+
+func wanted_state(scalar $self) str {
+    my str $state = $self->field("state");
+    return $state eq "closed" || $state eq "all" ? $state : "open";
+}
+
+# /issues/ and /issues/?state=closed
+func list(scalar $self) :Index {
+    my str $state = $self->wanted_state();
+
+    my str $tabs = "";
+    foreach my str $name ("open", "closed", "all") {
+        $tabs = $tabs . ($name eq $state
+            ? "<b>" . $name . "</b> "
+            : "<a href=\"/issues/?state=" . $name . "\">" . $name . "</a> ");
+    }
+
+    my array @issues = $self->matching($state);
+    $self->page("Issues",
+        "<p>" . $tabs . "&middot; <a href=\"/issues/create\">open an issue</a>"
+        . " &middot; <a href=\"/issues/export/?state=" . $state . "\">CSV</a>"
+        . " &middot; <a href=\"/issues/export/json?state=" . $state . "\">JSON</a></p>"
+        . $self->issue_table(@issues));
+}
+
+# /issues/create: GET shows the form, POST adds the issue.
+func create(scalar $self) :Action {
+    my str $problem = "";
+
+    if ($self->is_post()) {
+        my str $title = $self->field("title");
+        if ($self->user() eq "") {
+            $problem = "Sign in first.";
+        } elsif ($title eq "") {
+            $problem = "A title is needed.";
+        } else {
+            my int $id = Tracker::Store::add_issue($title, $self->field("body"), $self->user());
+            $self->redirect("/issues/" . $id);
+        }
+    }
+
+    $self->page("Open an issue",
+        ($problem eq "" ? "" : "<p class=\"closed\"><b>" . $problem . "</b></p>")
+        . "<form method=\"post\" action=\"/issues/create\">"
+        . "<p><input type=\"text\" name=\"title\" placeholder=\"Title\" value=\""
+        . $self->h($self->field("title")) . "\"></p>"
+        . "<p><textarea name=\"body\" rows=\"5\" placeholder=\"What happens?\">"
+        . $self->h($self->field("body")) . "</textarea></p>"
+        . "<p><button>Open</button></p></form>"
+        . ($self->user() eq "" ? "<p class=\"note\"><a href=\"/login\">Sign in</a> to open issues.</p>" : ""));
+}
+
+# /issues/12 : the captured number is the first of matches()
+func show(scalar $self) :ActionRegex('^(\d+)$') {
+    my array @args = $self->r()->matches();
+    my scalar $issue = Tracker::Store::find($self->db(), $args[0]);
+    return $self->bad_dispatch() unless defined($issue);
+
+    my str $id = "" . $issue->{"id"};
+    my str $state = "" . $issue->{"state"};
+
+    my str $comments = "";
+    foreach my scalar $comment (@{ $issue->{"comments"} }) {
+        $comments = $comments . "<div class=\"comment\"><span class=\"note\">"
+            . $self->h($comment->{"author"}) . ", " . $self->stamp($comment->{"created"})
+            . "</span><br>" . $self->h($comment->{"text"}) . "</div>\n";
+    }
+
+    my str $forms = "<p class=\"note\"><a href=\"/login\">Sign in</a> to comment or close.</p>";
+    if ($self->user() ne "") {
+        my str $verb = $state eq "open" ? "close" : "reopen";
+        $forms = "<form method=\"post\" action=\"/issues/" . $id . "/comment\">"
+            . "<p><textarea name=\"text\" rows=\"3\" placeholder=\"Comment\"></textarea></p>"
+            . "<p><button>Comment</button></p></form>"
+            . "<form method=\"post\" action=\"/issues/" . $id . "/" . $verb . "\">"
+            . "<p><button>" . ucfirst($verb) . " issue</button></p></form>";
+    }
+
+    $self->page("#" . $id . " " . $issue->{"title"},
+        "<p><span class=\"" . $state . "\">" . $state . "</span> &middot; opened by "
+        . $self->h($issue->{"author"}) . ", " . $self->stamp($issue->{"created"}) . "</p>"
+        . "<p>" . $self->h($issue->{"body"}) . "</p>"
+        . "<h2>Comments</h2>" . ($comments eq "" ? "<p class=\"note\">None yet.</p>" : $comments)
+        . $forms);
+}
+
+# POST /issues/12/close and /issues/12/reopen
+func change_state(scalar $self) :ActionRegex('^(\d+)/(close|reopen)$') {
+    my array @args = $self->r()->matches();
+    return $self->redirect("/issues/" . $args[0]) unless $self->is_post() && $self->user() ne "";
+
+    my str $state = $args[1] eq "close" ? "closed" : "open";
+    return $self->bad_dispatch() unless Tracker::Store::set_state(int($args[0]), $state);
+    $self->redirect("/issues/" . $args[0]);
+}
+
+# POST /issues/12/comment
+func comment(scalar $self) :ActionRegex('^(\d+)/comment$') {
+    my array @args = $self->r()->matches();
+    my str $text = $self->field("text");
+
+    if ($self->is_post() && $self->user() ne "" && $text ne "") {
+        return $self->bad_dispatch()
+            unless Tracker::Store::add_comment(int($args[0]), $self->user(), $text);
+    }
+    $self->redirect("/issues/" . $args[0]);
+}

@@ -1,0 +1,20 @@
+/* Served by Drogo itself: static => { "static" => "public" } in Tracker.strada. */
+body { font: 15px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: #222 }
+nav { display: flex; gap: 1rem; align-items: baseline; border-bottom: 1px solid #ccc; padding-bottom: .5rem }
+nav .who { margin-left: auto; color: #666; font-size: .9em }
+a { color: #06c; text-decoration: none }
+a:hover { text-decoration: underline }
+a.here { font-weight: 600; color: #222 }
+table { border-collapse: collapse; width: 100% }
+td, th { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #eee }
+.open { color: #0a7d33 }
+.closed { color: #888 }
+.note { color: #666; font-size: .9em }
+.error { color: #b00020 }
+.done { color: #0a7d33 }
+input[type=text], input[type=password], textarea { width: 100%; box-sizing: border-box; padding: .4rem; font: inherit }
+button { font: inherit; padding: .35rem .9rem }
+.comment { border-left: 3px solid #ddd; padding-left: .75rem; margin: .75rem 0 }
+pre { background: #f6f6f6; padding: .75rem; overflow: auto }
+td.actions form { display: inline }
+td.actions input[type=password] { width: 9rem }

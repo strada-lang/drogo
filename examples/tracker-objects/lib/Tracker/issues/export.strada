@@ -1,0 +1,44 @@
+package Tracker::issues::export;
+
+# /issues/export/... : a subclass of a subclass. It adds two actions and
+# uses its parent's matching() and wanted_state().
+
+use Tracker::issues;
+extends Tracker::issues;
+
+use JSON;
+
+func csv_field(scalar $self, scalar $value) str {
+    my str $text = defined($value) ? "" . $value : "";
+    if ($text =~ /[",\r\n]/) {
+        $text =~ s/"/""/g;
+        return "\"" . $text . "\"";
+    }
+    return $text;
+}
+
+# /issues/export/ : CSV, sent to the client a row at a time
+func csv(scalar $self) :Index {
+    my array @issues = $self->matching($self->wanted_state());
+
+    $self->r()->header_set("Content-Disposition", "attachment; filename=\"issues.csv\"");
+    $self->r()->start_stream("text/csv");
+
+    $self->r()->print("id,title,state,author,opened,comments\r\n");
+    foreach my scalar $issue (@issues) {
+        $self->r()->print(join(",",
+            $issue->{"id"},
+            $self->csv_field($issue->{"title"}),
+            $issue->{"state"},
+            $self->csv_field($issue->{"author"}),
+            $self->stamp($issue->{"created"}),
+            scalar(@{ $issue->{"comments"} })), "\r\n");
+    }
+}
+
+# /issues/export/json
+func json(scalar $self) :Action {
+    my array @issues = $self->matching($self->wanted_state());
+    $self->r()->header("application/json");
+    $self->r()->print(JSON::encode(\@issues), "\n");
+}

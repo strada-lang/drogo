@@ -1,0 +1,51 @@
+package Tracker::api;
+
+# /api/... : a subclass that changes how its part of the tree answers.
+# Everything is JSON: init sets the content type after Tracker's own init
+# has run, and error is overridden. Tracker::api::issues inherits both.
+
+use Tracker;
+extends Tracker;
+
+use JSON;
+use Tracker::api::issues;
+
+func section(scalar $self) str {
+    return "API";
+}
+
+func init(scalar $self) {
+    SUPER::init($self);                       # the signed-in user
+    $self->r()->header("application/json");
+}
+
+# Print $data as the response, with a status.
+func reply(scalar $self, int $status, scalar $data) void {
+    $self->r()->status($status);
+    $self->r()->print(JSON::encode($data), "\n");
+}
+
+# An exception in an action of this class or a subclass. init is not run
+# for the error handler, so the content type is set here.
+func error(scalar $self) {
+    $self->r()->header("application/json");
+    $self->reply(500, { "error" => "" . $self->r()->get_error() });
+}
+
+# /api/
+func home(scalar $self) :Index {
+    $self->reply(200, {
+        "user"      => $self->user(),
+        "endpoints" => [
+            "GET /api/issues/", "GET /api/issues/?state=closed",
+            "GET /api/issues/ID", "POST /api/issues/ (title, body; signed in)"
+        ]
+    });
+}
+
+# Any other path under /api/ that no action of a deeper class took. Drogo
+# walks back from the deepest class towards the root, so this is asked
+# after Tracker::api::issues and before Tracker's bad_dispatch.
+func missing(scalar $self) :ActionRegex('^.+$') {
+    $self->reply(404, { "error" => "no such endpoint", "path" => "" . $self->r()->uri() });
+}

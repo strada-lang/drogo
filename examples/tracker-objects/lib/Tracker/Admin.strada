@@ -1,0 +1,63 @@
+package Tracker::Admin;
+
+# /admin/... : reached through Tracker's mapping (admin => "Tracker::Admin"),
+# which is how a part of the tree gets a class that is not named by its
+# path. Still a subclass of Tracker.
+
+use Tracker;
+extends Tracker;
+
+use Tracker::Store;
+use Tracker::Users;
+use Tracker::Admin::users;
+
+func section(scalar $self) str {
+    return "Admin";
+}
+
+# Drogo runs before_action before every action of this class (and of any
+# class below it). Returning lets the action run; detach() answers the
+# request with what was printed here, and the action does not run.
+func before_action(scalar $self) {
+    return if $self->is_admin();
+
+    $self->r()->status(403);
+    $self->page("Admins only", "<p><a href=\"/login?next=/admin/\">Sign in</a> as an admin to use these pages.</p>");
+    $self->r()->detach();
+}
+
+# /admin/
+func home(scalar $self) :Index {
+    my scalar $db = $self->db();
+    my int $comments = 0;
+    my hash %by_author = ();
+    foreach my scalar $issue (@{ $db->{"issues"} }) {
+        $comments = $comments + scalar(@{ $issue->{"comments"} });
+        $by_author{$issue->{"author"}} = ($by_author{$issue->{"author"}} // 0) + 1;
+    }
+
+    my str $authors = "";
+    foreach my str $name (sort(keys(%by_author))) {
+        $authors = $authors . "<tr><td>" . $self->h($name) . "</td><td>" . $by_author{$name} . "</td></tr>";
+    }
+
+    $self->page("Admin",
+        "<p>" . scalar(@{ $db->{"issues"} }) . " issues, " . $comments . " comments, next id "
+        . $db->{"next_id"} . ". Data file: <code>" . $self->h(Tracker::Store::path()) . "</code></p>"
+        . "<table><tr><th>Author</th><th>Issues</th></tr>" . $authors . "</table>"
+        . "<form method=\"post\" action=\"/admin/reset\"><p><button>Put the sample data back</button></p></form>"
+        . "<p><a href=\"/admin/users/\">Accounts</a> (" . Tracker::Users::count() . "): "
+        . "<code>" . $self->h(Tracker::Users::path()) . "</code></p>"
+        . "<p><a href=\"/admin/boom\">Raise an error</a> to see the error page.</p>");
+}
+
+# POST /admin/reset
+func reset(scalar $self) :Action {
+    Tracker::Store::reset() if $self->is_post();
+    $self->redirect("/admin/");
+}
+
+# /admin/boom : Tracker's error handler answers
+func boom(scalar $self) :Action {
+    die("raised from the admin page, on purpose");
+}

@@ -1,0 +1,44 @@
+package Tracker::api::issues;
+
+# /api/issues/... : inherits init, reply and error from Tracker::api.
+
+use Tracker::api;
+extends Tracker::api;
+
+use Tracker::Store;
+
+# GET /api/issues/[?state=open|closed]   the list
+# POST /api/issues/  title=..&body=..     a new issue (signed in)
+func list(scalar $self) :Index {
+    if ($self->is_post()) {
+        return $self->reply(401, { "error" => "sign in first" }) if $self->user() eq "";
+
+        my str $title = $self->field("title");
+        return $self->reply(400, { "error" => "title is required" }) if $title eq "";
+
+        my int $id = Tracker::Store::add_issue($title, $self->field("body"), $self->user());
+        $self->r()->header_set("Location", "/api/issues/" . $id);
+        return $self->reply(201, { "id" => $id });
+    }
+
+    my str $state = $self->field("state");
+    my array @found = ();
+    foreach my scalar $issue (@{ $self->db()->{"issues"} }) {
+        next if $state ne "" && $issue->{"state"} ne $state;
+        push(@found, $issue);
+    }
+    $self->reply(200, { "count" => scalar(@found), "issues" => \@found });
+}
+
+# GET /api/issues/12
+func one(scalar $self) :ActionRegex('^(\d+)$') {
+    my array @args = $self->r()->matches();
+    my scalar $issue = Tracker::Store::find($self->db(), $args[0]);
+    return $self->reply(404, { "error" => "no issue " . $args[0] }) unless defined($issue);
+    $self->reply(200, $issue);
+}
+
+# GET /api/issues/boom : what an exception in an API action looks like
+func boom(scalar $self) :Action {
+    die("the API fell over, on purpose");
+}

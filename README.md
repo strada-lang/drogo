@@ -30,8 +30,10 @@ func beavers(scalar $self) :ActionRegex('king/(.*)/snake/(.*)') {
 `examples/tracker/` is a whole application (an issue tracker) in several
 modules whose classes subclass each other. `cd examples/tracker && make
 run` starts it as a sandbox on http://127.0.0.1:8090/.
-`examples/tracker-objects/` builds the same application from module
-objects (`strada -M`), so that a changed page recompiles alone.
+`examples/tracker-objects/` is the same application built from module
+objects (`strada -M`), so that a changed page recompiles alone. The two
+are separate projects, each with its own copy of the sources; they share
+only Drogo.
 
 ## Building an application
 
@@ -148,6 +150,19 @@ dispatch attribute, a class no module of the program defines (a missing
 `use` line), and a class that is not below one with `use Drogo::Dispatch;`.
 A class without `bad_dispatch` answers 500, and the warning on standard
 error carries the same text with the request path.
+
+### Added
+
+Not in Perl's Drogo; each is described in its own section below or above.
+
+- `before_action`: a hook before every action of a class and the classes
+  below it, with `action_name()` and `action_class()`.
+- `dispatch_error()`: why a path has no page.
+- `static => { prefix => directory }` and `send_file(PATH)`: files of the
+  project's directories.
+- `start_stream([TYPE])`: a response sent as it is produced.
+- `set_warn_handler`: Drogo's warnings handed to a function.
+- `drogo.mk`: the build of an application from module objects.
 
 ### Not ported
 
@@ -304,7 +319,7 @@ drogo.mk                              include for an application's Makefile (mod
 mk/modules.mk                         the object build of one tree of modules, used by drogo.mk and `make lib`
 examples/                             the synopsis app, for both servers
 examples/tracker/                     a whole application: ten modules, accounts in SQLite, its own Makefile, `make run`
-examples/tracker-objects/             the same application built from module objects (strada -M)
+examples/tracker-objects/             the same application, its own copy, built from module objects (strada -M)
 ```
 
 ## Tests

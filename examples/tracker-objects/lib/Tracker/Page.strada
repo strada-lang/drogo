@@ -1,0 +1,128 @@
+package Tracker::Page;
+
+# What every page class of the application inherits: the layout, escaping,
+# the signed-in user, form fields, redirects. Not a dispatch class itself:
+# Tracker extends it and becomes one with `use Drogo::Dispatch`.
+#
+#   Tracker::Page
+#     Tracker                    /            (dispatch class)
+#       Tracker::issues          /issues/
+#         Tracker::issues::export  /issues/export/
+#       Tracker::api             /api/
+#         Tracker::api::issues     /api/issues/
+#       Tracker::Admin           /admin/      (through the mapping)
+
+use Tracker::Store;
+
+# Text made safe for HTML.
+func h(scalar $self, scalar $text) str {
+    my str $s = defined($text) ? "" . $text : "";
+    $s =~ s/&/&amp;/g;
+    $s =~ s/</&lt;/g;
+    $s =~ s/>/&gt;/g;
+    $s =~ s/"/&quot;/g;
+    return $s;
+}
+
+# The signed-in user's name, or "". Tracker::init finds it from the
+# session cookie.
+func user(scalar $self) str {
+    return "" . ($self->{"user"} // "");
+}
+
+# "admin", "user", or "" when nobody is signed in.
+func role(scalar $self) str {
+    return "" . ($self->{"role"} // "");
+}
+
+func is_admin(scalar $self) int {
+    return $self->role() eq "admin" ? 1 : 0;
+}
+
+# The sandbox data, read once per request.
+func db(scalar $self) scalar {
+    unless (defined($self->{"db"})) {
+        $self->{"db"} = Tracker::Store::load();
+    }
+    return $self->{"db"};
+}
+
+func is_post(scalar $self) int {
+    return "" . $self->r()->request_method() eq "POST" ? 1 : 0;
+}
+
+# A form field or query parameter, trimmed; "" when it was not sent.
+func field(scalar $self, str $name) str {
+    my scalar $value = $self->r()->param($name);
+    return "" unless defined($value);
+    my str $text = ref($value) eq "ARRAY" ? "" . $value->[0] : "" . $value;
+    $text =~ s/^\s+//;
+    $text =~ s/\s+$//;
+    return $text;
+}
+
+# Answer with a redirect and end the action.
+func redirect(scalar $self, str $to) void {
+    $self->r()->status(303);
+    $self->r()->location($to);
+    $self->r()->detach();
+}
+
+func stamp(scalar $self, scalar $epoch) str {
+    my hash %t = core::localtime(int($epoch));
+    return core::strftime("%Y-%m-%d %H:%M", %t);
+}
+
+# The name shown as selected in the navigation. Subclasses override it.
+func section(scalar $self) str {
+    return "Dashboard";
+}
+
+func nav_link(scalar $self, str $href, str $label) str {
+    my str $class = $label eq $self->section() ? " class=\"here\"" : "";
+    return "<a href=\"" . $href . "\"" . $class . ">" . $label . "</a>";
+}
+
+# Print a whole page: the layout around $body.
+func page(scalar $self, str $title, str $body) void {
+    my str $who = $self->user() eq ""
+        ? "<a href=\"/login\">sign in</a> &middot; <a href=\"/register\">register</a>"
+        : "signed in as <b>" . $self->h($self->user()) . "</b> &middot; <a href=\"/account\">account</a>"
+            . " &middot; <a href=\"/logout\">sign out</a>";
+
+    $self->r()->print(
+        "<!doctype html>\n<html><head><meta charset=\"utf-8\">",
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+        "<title>", $self->h($title), " - Tracker sandbox</title>",
+        "<link rel=\"stylesheet\" href=\"/static/tracker.css\"></head><body>\n",
+        "<nav>",
+        $self->nav_link("/", "Dashboard"),
+        $self->nav_link("/issues/", "Issues"),
+        $self->nav_link("/api/", "API"),
+        $self->nav_link("/admin/", "Admin"),
+        "<span class=\"who\">", $who, "</span></nav>\n",
+        "<h1>", $self->h($title), "</h1>\n",
+        $body,
+        "\n</body></html>\n"
+    );
+}
+
+# One row of an issue table.
+func issue_row(scalar $self, scalar $issue) str {
+    my str $state = "" . $issue->{"state"};
+    return "<tr><td>#" . $issue->{"id"} . "</td>"
+        . "<td><a href=\"/issues/" . $issue->{"id"} . "\">" . $self->h($issue->{"title"}) . "</a></td>"
+        . "<td class=\"" . $state . "\">" . $state . "</td>"
+        . "<td>" . $self->h($issue->{"author"}) . "</td>"
+        . "<td class=\"note\">" . $self->stamp($issue->{"created"}) . "</td></tr>\n";
+}
+
+func issue_table(scalar $self, array @issues) str {
+    return "<p class=\"note\">Nothing here.</p>" unless scalar(@issues);
+    my str $rows = "";
+    foreach my scalar $issue (@issues) {
+        $rows = $rows . $self->issue_row($issue);
+    }
+    return "<table><tr><th></th><th>Title</th><th>State</th><th>By</th><th>Opened</th></tr>\n"
+        . $rows . "</table>";
+}

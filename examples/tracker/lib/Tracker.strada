@@ -17,9 +17,9 @@ extends Tracker::Page;
 #   auto_redirect   /issues  ->  /issues/
 #   mapping         /admin/... is served by Tracker::Admin (a path would
 #                   otherwise name the class Tracker::admin)
-#   static          /static/... is the files of public/ (the style sheet).
-#                   $TRACKER_PUBLIC names the directory when the server is
-#                   not started in the application's own directory.
+#   static          /static/... is the files of public/ (the style sheet),
+#                   relative to the directory the server is started in;
+#                   $TRACKER_PUBLIC names another.
 use Drogo::Dispatch (
     auto_redirect => 1,
     mapping       => { admin => "Tracker::Admin" },

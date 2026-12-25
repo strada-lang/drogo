@@ -2,11 +2,10 @@
 # Serve the built tracker on a spare port with throwaway data and test it
 # with curl: once on HTTP::Server, once under Cannoli when it is there.
 #   CANNOLI=/path/to/cannoli CHECK_PORT=18090 ./check.sh
-# BUILD=DIR tests the binaries of another build directory (examples/tracker-objects).
 cd "$(dirname "$0")" || exit 1
 CANNOLI=${CANNOLI:-$HOME/p/cannoli/cannoli}
 PORT=${CHECK_PORT:-18090}
-BUILD=${BUILD:-$PWD/build}
+BUILD=$PWD/build
 B=http://127.0.0.1:$PORT
 
 n=0; failed=0

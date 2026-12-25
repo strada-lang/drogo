@@ -1,0 +1,111 @@
+package Tracker::Admin::users;
+
+# /admin/users/... : accounts. A subclass of Tracker::Admin, so its
+# before_action guards these pages too, with nothing written here.
+#
+#   /admin/users/                 the accounts, and a form for a new one
+#   /admin/users/create           POST
+#   /admin/users/NAME/role        POST role=admin|user
+#   /admin/users/NAME/password    POST password=...
+#   /admin/users/NAME/delete      POST
+
+use Tracker::Admin;
+extends Tracker::Admin;
+
+use Tracker::Users;
+
+# Show the list, with what the last change said.
+func list(scalar $self, str $note, int $status) void {
+    $self->r()->status($status);
+
+    my str $rows = "";
+    foreach my scalar $u (Tracker::Users::all()) {
+        my str $name  = "" . $u->{"name"};
+        my str $other = $u->{"role"} eq "admin" ? "user" : "admin";
+        my str $base  = "/admin/users/" . $name;
+
+        $rows = $rows . "<tr><td>" . $self->h($name) . ($name eq $self->user() ? " (you)" : "") . "</td>"
+            . "<td>" . $self->h($u->{"role"}) . "</td>"
+            . "<td class=\"note\">" . $self->stamp($u->{"created"}) . "</td>"
+            . "<td>" . Tracker::Users::session_count($name) . "</td><td class=\"actions\">"
+            . "<form method=\"post\" action=\"" . $base . "/role\"><input type=\"hidden\" name=\"role\" value=\""
+            . $other . "\"><button>Make " . $other . "</button></form> "
+            . "<form method=\"post\" action=\"" . $base . "/password\"><input type=\"password\" name=\"password\""
+            . " placeholder=\"new password\"><button>Set</button></form> "
+            . "<form method=\"post\" action=\"" . $base . "/delete\"><button>Delete</button></form>"
+            . "</td></tr>\n";
+    }
+
+    $self->page("Accounts", $note
+        . "<table><tr><th>Name</th><th>Role</th><th>Created</th><th>Sessions</th><th></th></tr>\n" . $rows . "</table>"
+        . "<h2>New account</h2><form method=\"post\" action=\"/admin/users/create\">"
+        . "<p><label>Name<br><input type=\"text\" name=\"user\"></label></p>"
+        . "<p><label>Password<br><input type=\"password\" name=\"password\"></label></p>"
+        . "<p><label><input type=\"checkbox\" name=\"admin\" value=\"1\"> admin</label></p>"
+        . "<p><button>Create</button></p></form>");
+}
+
+func done(scalar $self, str $text) void {
+    $self->list("<p class=\"done\">" . $self->h($text) . "</p>", 200);
+}
+
+func refused(scalar $self, str $text) void {
+    $self->list("<p class=\"error\">" . $self->h($text) . "</p>", 400);
+}
+
+# /admin/users/
+func home(scalar $self) :Index {
+    $self->list("", 200);
+}
+
+# POST /admin/users/create
+func create(scalar $self) :Action {
+    return $self->redirect("/admin/users/") unless $self->is_post();
+
+    my str $name     = lc($self->field("user"));
+    my str $password = $self->field("password");
+    my str $problem  = Tracker::Users::problem($name, $password);
+    return $self->refused($problem) if $problem ne "";
+
+    return $self->refused("The name " . $name . " is taken.")
+        unless Tracker::Users::create($name, $password, $self->field("admin") eq "1" ? "admin" : "user");
+
+    $self->done("Account " . $name . " created.");
+}
+
+# POST /admin/users/NAME/role, /password, /delete
+func change(scalar $self) :ActionRegex('^([a-z0-9_]+)/(role|password|delete)$') {
+    return $self->redirect("/admin/users/") unless $self->is_post();
+
+    my array @m = $self->r()->matches();
+    my str $name = "" . $m[0];
+    my str $what = "" . $m[1];
+
+    return $self->refused("No account " . $name . ".") unless defined(Tracker::Users::find($name));
+
+    if ($what eq "role") {
+        my str $problem = Tracker::Users::set_role($name, $self->field("role"));
+        return $self->refused($problem) if $problem ne "";
+        return $self->done($name . " is now " . ($self->field("role") eq "admin" ? "an admin" : "a user") . ".");
+    }
+
+    if ($what eq "password") {
+        my str $password = $self->field("password");
+        my str $problem  = Tracker::Users::problem($name, $password);
+        return $self->refused($problem) if $problem ne "";
+
+        Tracker::Users::set_password($name, $password);
+        return $self->done("Password of " . $name . " set; its sessions were signed out.")
+            unless $name eq $self->user();
+
+        # that ended this session as well
+        $self->sign_in($name);
+        return $self->done("Your password is set.");
+    }
+
+    return $self->refused("Delete your own account from another admin's.") if $name eq $self->user();
+
+    my str $problem = Tracker::Users::remove($name);
+    return $self->refused($problem) if $problem ne "";
+    $self->done("Account " . $name . " deleted.");
+}

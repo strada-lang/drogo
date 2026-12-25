@@ -1,0 +1,207 @@
+package Tracker::Users;
+
+# Accounts and sign-in sessions, in an SQLite database.
+#
+#   users     name (key), pass (crypt(3) hash, never the password), role
+#             ("admin" or "user"), created
+#   sessions  token (key, 48 random hex digits: what the cookie holds),
+#             user, expires
+#
+# The file is $TRACKER_USERS, or the data file's name with ".users.db"
+# (var/sandbox.users.db). A missing or empty database gets the sample
+# accounts: ada, grace, linus and admin, password "sandbox".
+#
+# Every server process opens its own connection, on first use (a
+# connection must not cross a fork). SQLite does the locking between them.
+
+use DBI;
+use crypt;
+use Tracker::Store;
+
+our str $file = "";
+our scalar $dbh = undef;
+our int $dbh_pid = 0;
+
+const int SESSION_SECONDS = 604800;      # a week
+
+func path() str {
+    if ($file eq "") {
+        my scalar $env = core::getenv("TRACKER_USERS");
+        if (defined($env) && $env ne "") {
+            $file = "" . $env;
+        } else {
+            my str $base = Tracker::Store::path();
+            $base =~ s/\.json$//;
+            $file = $base . ".users.db";
+        }
+    }
+    return $file;
+}
+
+# The connection of this process, with the tables in place.
+func db() scalar {
+    my int $pid = core::getpid();
+    return $dbh if (defined($dbh) && $dbh_pid == $pid);
+
+    my str $where = Tracker::Users::path();
+    my int $slash = rindex($where, "/");
+    if ($slash > 0) {
+        my str $dir = substr($where, 0, $slash);
+        core::mkdir($dir, 493) unless -d $dir;
+    }
+
+    my scalar $conn = DBI::connect("dbi:SQLite:dbname=" . $where, "", "");
+    die("cannot open the user database " . $where . "\n") unless defined($conn);
+
+    # wait for another process's write instead of failing
+    DBI::do_sql($conn, "PRAGMA busy_timeout = 5000");
+    DBI::do_sql($conn, "CREATE TABLE IF NOT EXISTS users ("
+        . "name TEXT PRIMARY KEY, pass TEXT NOT NULL, role TEXT NOT NULL, created INTEGER NOT NULL)");
+    DBI::do_sql($conn, "CREATE TABLE IF NOT EXISTS sessions ("
+        . "token TEXT PRIMARY KEY, user TEXT NOT NULL, expires INTEGER NOT NULL)");
+
+    $dbh     = $conn;
+    $dbh_pid = $pid;
+
+    Tracker::Users::seed() if Tracker::Users::count() == 0;
+
+    return $dbh;
+}
+
+func seed() void {
+    foreach my str $name ("ada", "grace", "linus") {
+        Tracker::Users::create($name, "sandbox", "user");
+    }
+    Tracker::Users::create("admin", "sandbox", "admin");
+}
+
+# Empty both tables and put the sample accounts back.
+func reset() void {
+    my scalar $conn = Tracker::Users::db();
+    DBI::do_sql($conn, "DELETE FROM sessions");
+    DBI::do_sql($conn, "DELETE FROM users");
+    Tracker::Users::seed();
+}
+
+func count() int {
+    return int(DBI::selectcol(Tracker::Users::db(), "SELECT COUNT(*) FROM users", []));
+}
+
+# ------------------------------------------------------------- accounts
+
+# "" when the name and password are acceptable, else what is wrong.
+func problem(str $name, str $password) str {
+    return "A name is 2 to 20 of the characters a-z, 0-9 and _."
+        unless $name =~ /^[a-z0-9_]{2,20}$/;
+    return "A password has at least 6 characters." if length($password) < 6;
+    return "A password has at most 200 characters." if length($password) > 200;
+    return "";
+}
+
+# Returns 1, or 0 when the name is taken.
+func create(str $name, str $password, str $role) int {
+    return DBI::exec(Tracker::Users::db(),
+        "INSERT OR IGNORE INTO users (name, pass, role, created) VALUES (?, ?, ?, ?)",
+        [$name, crypt::hash_password($password), $role eq "admin" ? "admin" : "user", core::time()]);
+}
+
+# { name, role, created } or undef. The hash is left out.
+func find(str $name) scalar {
+    return DBI::selectrow_hashref(Tracker::Users::db(),
+        "SELECT name, role, created FROM users WHERE name = ?", [$name]);
+}
+
+func all() array {
+    my scalar $rows = DBI::selectall_hashref(Tracker::Users::db(),
+        "SELECT name, role, created FROM users ORDER BY name", []);
+    return @{$rows};
+}
+
+# The account when the password is right, else undef. An unknown name
+# costs a hash as well, so the answer takes as long either way.
+func check(str $name, str $password) scalar {
+    my scalar $row = DBI::selectrow_hashref(Tracker::Users::db(),
+        "SELECT name, role, created, pass FROM users WHERE name = ?", [$name]);
+
+    unless (defined($row)) {
+        crypt::hash_password($password);
+        return undef;
+    }
+    return undef unless crypt::verify($password, "" . $row->{"pass"});
+
+    return { "name" => $row->{"name"}, "role" => $row->{"role"}, "created" => $row->{"created"} };
+}
+
+# A new password ends the account's other sessions.
+func set_password(str $name, str $password) int {
+    my scalar $conn = Tracker::Users::db();
+    my int $changed = DBI::exec($conn, "UPDATE users SET pass = ? WHERE name = ?",
+        [crypt::hash_password($password), $name]);
+    DBI::exec($conn, "DELETE FROM sessions WHERE user = ?", [$name]) if $changed;
+    return $changed;
+}
+
+func admins() int {
+    return int(DBI::selectcol(Tracker::Users::db(),
+        "SELECT COUNT(*) FROM users WHERE role = 'admin'", []));
+}
+
+# Both refuse to leave the tracker without an admin: "" or what is wrong.
+func set_role(str $name, str $role) str {
+    my scalar $user = Tracker::Users::find($name);
+    return "No account " . $name . "." unless defined($user);
+
+    my str $new = $role eq "admin" ? "admin" : "user";
+    return "" if $user->{"role"} eq $new;
+    return "The last admin stays an admin."
+        if ($new eq "user" && Tracker::Users::admins() <= 1);
+
+    DBI::exec(Tracker::Users::db(), "UPDATE users SET role = ? WHERE name = ?", [$new, $name]);
+    return "";
+}
+
+func remove(str $name) str {
+    my scalar $user = Tracker::Users::find($name);
+    return "No account " . $name . "." unless defined($user);
+    return "The last admin cannot be deleted."
+        if ($user->{"role"} eq "admin" && Tracker::Users::admins() <= 1);
+
+    my scalar $conn = Tracker::Users::db();
+    DBI::exec($conn, "DELETE FROM sessions WHERE user = ?", [$name]);
+    DBI::exec($conn, "DELETE FROM users WHERE name = ?", [$name]);
+    return "";
+}
+
+# ------------------------------------------------------------- sessions
+
+# A new session for $name: the token for the cookie.
+func start_session(str $name) str {
+    my scalar $conn = Tracker::Users::db();
+    my int $now = core::time();
+
+    DBI::exec($conn, "DELETE FROM sessions WHERE expires < ?", [$now]);
+
+    my str $token = core::random_bytes_hex(24);
+    DBI::exec($conn, "INSERT INTO sessions (token, user, expires) VALUES (?, ?, ?)",
+        [$token, $name, $now + SESSION_SECONDS]);
+    return $token;
+}
+
+# The account a cookie's token belongs to, or undef (unknown, expired,
+# or the account is gone).
+func session_user(str $token) scalar {
+    return undef unless $token =~ /^[0-9a-f]{48}$/;
+
+    return DBI::selectrow_hashref(Tracker::Users::db(),
+        "SELECT u.name AS name, u.role AS role FROM sessions s JOIN users u ON u.name = s.user "
+        . "WHERE s.token = ? AND s.expires >= ?", [$token, core::time()]);
+}
+
+func end_session(str $token) void {
+    DBI::exec(Tracker::Users::db(), "DELETE FROM sessions WHERE token = ?", [$token]);
+}
+
+func session_count(str $name) int {
+    return int(DBI::selectcol(Tracker::Users::db(),
+        "SELECT COUNT(*) FROM sessions WHERE user = ? AND expires >= ?", [$name, core::time()]));
+}

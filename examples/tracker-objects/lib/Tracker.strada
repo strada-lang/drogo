@@ -1,0 +1,210 @@
+package Tracker;
+
+# The application's root class: "/" and the pages directly under it, and
+# the hooks every request runs through (init, cleanup, error,
+# bad_dispatch), which the classes below inherit.
+
+use Drogo;
+use Tracker::Page;
+use Tracker::Store;
+use Tracker::Users;
+
+extends Tracker::Page;
+
+# Makes this class (and so its subclasses) a dispatch class. Above the
+# `use` lines of the subclasses: their attributes are checked when their
+# modules are read, and need the parent to be a dispatch class by then.
+#   auto_redirect   /issues  ->  /issues/
+#   mapping         /admin/... is served by Tracker::Admin (a path would
+#                   otherwise name the class Tracker::admin)
+#   static          /static/... is the files of public/ (the style sheet),
+#                   relative to the directory the server is started in;
+#                   $TRACKER_PUBLIC names another.
+use Drogo::Dispatch (
+    auto_redirect => 1,
+    mapping       => { admin => "Tracker::Admin" },
+    static        => { "static" => (core::getenv("TRACKER_PUBLIC") // "public") }
+);
+
+use Tracker::issues;
+use Tracker::api;
+use Tracker::Admin;
+
+# ---------------------------------------------------------------- hooks
+
+# Before every action, in every class below: who is signed in. The
+# cookie holds a session token; the account it belongs to is looked up in
+# the user database.
+func init(scalar $self) {
+    my hash %cookies = $self->r()->cookie()->read();
+    return unless exists($cookies{"tracker_session"});
+
+    my str $token = "" . $cookies{"tracker_session"}->value();
+    my scalar $account = Tracker::Users::session_user($token);
+    return unless defined($account);
+
+    $self->{"user"}    = "" . $account->{"name"};
+    $self->{"role"}    = "" . $account->{"role"};
+    $self->{"session"} = $token;
+}
+
+# After the response has gone out.
+func cleanup(scalar $self) {
+    print(STDERR, sprintf("%s %s -> %s (%.1f ms)%s\n",
+        $self->r()->request_method(), $self->r()->uri(), $self->r()->status(),
+        $self->r()->elapsed_time() * 1000,
+        $self->user() eq "" ? "" : " [" . $self->user() . "]"));
+}
+
+# An action died.
+func error(scalar $self) {
+    $self->r()->status(500);
+    $self->page("Something broke",
+        "<p>The action threw an exception:</p><pre>" . $self->h($self->r()->get_error()) . "</pre>");
+}
+
+# No action for the path.
+func bad_dispatch(scalar $self) {
+    $self->r()->status(404);
+    $self->page("No such page",
+        "<p>Nothing is served at <code>" . $self->h($self->r()->uri()) . "</code>.</p>");
+}
+
+# -------------------------------------------------------------- actions
+
+# /
+func home(scalar $self) :Index {
+    my array @issues = @{ $self->db()->{"issues"} };
+    my int $open = 0;
+    foreach my scalar $issue (@issues) {
+        $open++ if $issue->{"state"} eq "open";
+    }
+
+    my array @latest = sort { $b->{"created"} <=> $a->{"created"}; } @issues;
+    @latest = @latest[0 .. 2] if scalar(@latest) > 3;
+
+    $self->page("Tracker sandbox",
+        "<p><b>" . $open . "</b> open, <b>" . (scalar(@issues) - $open) . "</b> closed. "
+        . "<a href=\"/issues/create\">Open an issue</a></p>"
+        . "<h2>Latest</h2>" . $self->issue_table(@latest)
+        . "<p class=\"note\">This is throwaway data. <a href=\"/admin/\">Admin</a> puts the samples back.</p>");
+}
+
+# Start a session for $name and send its cookie. HttpOnly: scripts in the
+# page cannot read it. SameSite=Lax: another site's form cannot send it.
+func sign_in(scalar $self, str $name) void {
+    $self->r()->cookie()->set(
+        "-name"     => "tracker_session",
+        "-value"    => Tracker::Users::start_session($name),
+        "-path"     => "/",
+        "-max-age"  => "+7d",
+        "-httponly" => 1,
+        "-samesite" => "Lax"
+    );
+}
+
+# Where to go after signing in: a path of this site, else "/".
+func return_to(scalar $self) str {
+    my str $next = $self->field("next");
+    return "/" unless $next =~ /^\/[A-Za-z0-9_\/.-]*$/;
+    return "/" if index($next, "//") >= 0;
+    return $next;
+}
+
+func account_form(scalar $self, str $action, str $button, str $name) str {
+    return "<form method=\"post\" action=\"" . $action . "\">"
+        . "<input type=\"hidden\" name=\"next\" value=\"" . $self->h($self->return_to()) . "\">"
+        . "<p><label>Name<br><input type=\"text\" name=\"user\" value=\"" . $self->h($name) . "\" autofocus></label></p>"
+        . "<p><label>Password<br><input type=\"password\" name=\"password\"></label></p>"
+        . "<p><button>" . $button . "</button></p></form>";
+}
+
+# /login: GET shows the form, POST signs in.
+func login(scalar $self) :Action {
+    my str $name = $self->field("user");
+    my str $note = "";
+
+    if ($self->is_post()) {
+        my scalar $account = Tracker::Users::check($name, $self->field("password"));
+        if (defined($account)) {
+            $self->sign_in("" . $account->{"name"});
+            $self->redirect($self->return_to());
+        }
+        $self->r()->status(401);
+        $note = "<p class=\"error\">Wrong name or password.</p>";
+    }
+
+    $self->page("Sign in", $note . $self->account_form("/login", "Sign in", $name)
+        . "<p class=\"note\">No account? <a href=\"/register\">Create one</a>. The sample accounts are "
+        . "ada, grace, linus and admin, password <code>sandbox</code>; only admins may use the admin pages.</p>");
+}
+
+# /register: GET shows the form, POST creates an account and signs it in.
+func register(scalar $self) :Action {
+    my str $name = lc($self->field("user"));
+    my str $note = "";
+
+    if ($self->is_post()) {
+        my str $password = $self->field("password");
+        my str $problem  = Tracker::Users::problem($name, $password);
+
+        if ($problem eq "" && !Tracker::Users::create($name, $password, "user")) {
+            $problem = "The name " . $name . " is taken.";
+        }
+        if ($problem eq "") {
+            $self->sign_in($name);
+            $self->redirect($self->return_to());
+        }
+        $self->r()->status(400);
+        $note = "<p class=\"error\">" . $self->h($problem) . "</p>";
+    }
+
+    $self->page("Create an account", $note . $self->account_form("/register", "Create", $name)
+        . "<p class=\"note\">Already have one? <a href=\"/login\">Sign in</a>.</p>");
+}
+
+# /account: the signed-in user's own page; POST changes the password.
+func account(scalar $self) :Action {
+    return $self->redirect("/login?next=/account") if $self->user() eq "";
+
+    my str $note = "";
+    if ($self->is_post()) {
+        my str $new = $self->field("new");
+        my str $problem = Tracker::Users::problem($self->user(), $new);
+
+        $problem = "The current password is wrong."
+            unless defined(Tracker::Users::check($self->user(), $self->field("current")));
+
+        if ($problem eq "") {
+            # ends every session of the account, this one too: sign in again
+            Tracker::Users::set_password($self->user(), $new);
+            $self->sign_in($self->user());
+            $note = "<p class=\"done\">Password changed. Other sessions were signed out.</p>";
+        } else {
+            $self->r()->status(400);
+            $note = "<p class=\"error\">" . $self->h($problem) . "</p>";
+        }
+    }
+
+    $self->page("Your account", $note
+        . "<p>Signed in as <b>" . $self->h($self->user()) . "</b> (" . $self->h($self->role()) . "), "
+        . Tracker::Users::session_count($self->user()) . " session(s).</p>"
+        . "<h2>Change the password</h2><form method=\"post\" action=\"/account\">"
+        . "<p><label>Current password<br><input type=\"password\" name=\"current\"></label></p>"
+        . "<p><label>New password<br><input type=\"password\" name=\"new\"></label></p>"
+        . "<p><button>Change</button></p></form>");
+}
+
+# /logout: ends the session (the token is of no use afterwards) and
+# removes the cookie.
+func logout(scalar $self) :Action {
+    Tracker::Users::end_session("" . $self->{"session"}) if defined($self->{"session"});
+    $self->r()->cookie()->set("-name" => "tracker_session", "-value" => "", "-path" => "/", "-max-age" => "-1d");
+    $self->redirect("/");
+}
+
+# exactly /status/health
+func health(scalar $self) :Path('status/health') {
+    $self->r()->header("text/plain");
+    $self->r()->print("ok ", scalar(@{ $self->db()->{"issues"} }), " issues\n");
+}
