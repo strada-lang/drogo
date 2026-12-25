@@ -1,0 +1,211 @@
+# Static files and the hooks, HEAD for files, line breaks in headers,
+# csrf_exempt under an app_path, the private session directory, what a
+# save left behind, a database that refuses a session, the route list of
+# a relative static directory.
+
+use Test;
+use Gelato;
+use Gelato::Session::File;
+use Gelato::Session::DBI;
+use Fixed;
+
+package main;
+
+func calls() str {
+    my str $made = join(",", @Fixed::calls);
+    @Fixed::calls = ();
+    return $made;
+}
+
+func mode_of(str $path) int {
+    my scalar $st = core::lstat($path);
+    return int($st->{"mode"}) & 511;
+}
+
+func main() int {
+    my array @warnings = ();
+    Gelato::Guts::set_warn_handler(func (str $m) { push(@warnings, $m); });
+
+    my str $top = core::mkdtemp("/tmp/gelato-fixes-XXXXXX");
+    my str $pub = $top . "/public";
+    core::mkdir($pub, 493);
+    core::spew($pub . "/a.txt", "small\n");
+
+    my str $big = "";
+    my int $i = 0;
+    while ($i < 30000) { $big .= "0123456789"; $i = $i + 1; }      # 300 KB: streamed
+    core::spew($pub . "/big.bin", $big);
+
+    # ------------------------------------------ files and the hooks
+    Gelato::Dispatch::setup("Fixed", "static" => { "assets" => $pub });
+
+    my scalar $r = Fixed->handler("uri" => "/");
+    Test::is(calls(), "init,before,cleanup", "an action runs init, before_action and cleanup");
+
+    $r = Fixed->handler("uri" => "/assets/a.txt");
+    Test::is($r->{"output"}, "small\n", "a file");
+    Test::is(calls(), "", "... is sent without init, before_action and cleanup");
+
+    Gelato::Dispatch::setup("Fixed", "static" => { "assets" => $pub }, "static_hooks" => 1);
+    $r = Fixed->handler("uri" => "/assets/a.txt");
+    Test::is($r->{"output"}, "small\n", "static_hooks => 1: the file");
+    Test::is(calls(), "init,before,cleanup", "... with the hooks");
+
+    Gelato::Dispatch::setup("Fixed", "static" => { "assets" => $pub }, "csrf" => 1);
+    $r = Fixed->handler("uri" => "/assets/a.txt", "request_method" => "POST", "request_body" => "x=1");
+    Test::is($r->{"output"}, "small\n", "the form token check is not for files");
+    $r = Fixed->handler("uri" => "/form", "request_method" => "POST", "request_body" => "x=1");
+    Test::is_num($r->{"status"}, 403, "... it is for actions");
+    calls();
+
+    # ------------------------------------------------- HEAD for a file
+    Gelato::Dispatch::setup("Fixed", "static" => { "assets" => $pub });
+
+    $r = Fixed->handler("uri" => "/assets/a.txt", "request_method" => "HEAD");
+    Test::is_num($r->{"status"}, 200, "HEAD of a file: 200");
+    Test::is($r->{"output"}, "", "... no body");
+    Test::is("" . $r->{"headers_out"}->{"Content-Length"}, "6", "... Content-Length is the file's size");
+    Test::like("" . $r->{"headers_out"}->{"ETag"}, "^\"", "... with the ETag");
+
+    $r = Fixed->handler("uri" => "/assets/big.bin", "request_method" => "HEAD");
+    Test::is($r->{"output"}, "", "HEAD of a large file: no body");
+    Test::is("" . $r->{"headers_out"}->{"Content-Length"}, "300000", "... Content-Length is the file's size");
+
+    $r = Fixed->handler("uri" => "/assets/big.bin", "request_method" => "HEAD",
+        "headers_in" => { "Range" => "bytes=10-19" });
+    Test::is_num($r->{"status"}, 206, "HEAD with a range: 206");
+    Test::is("" . $r->{"headers_out"}->{"Content-Length"}, "10", "... Content-Length is the part's size");
+
+    $r = Fixed->handler("uri" => "/assets/big.bin");
+    Test::is_num(length($r->{"output"}), 300000, "GET of the large file: all of it");
+
+    # ---------------------------------------- line breaks in headers
+    @warnings = ();
+    $r = Fixed->handler("uri" => "/hop", "args" => "to=/next");
+    Test::is_num($r->{"status"}, 303, "redirect");
+    Test::is("" . $r->{"headers_out"}->{"Location"}, "/next", "... to the URL");
+
+    $r = Fixed->handler("uri" => "/hop", "args" => "to=/x%0d%0aSet-Cookie:%20evil=1");
+    Test::is_num($r->{"status"}, 500, "redirect to a URL with a line break: an error");
+    Test::ok(!defined($r->{"headers_out"}->{"Location"}), "... no Location");
+    Test::ok(!defined($r->{"headers_out"}->{"Set-Cookie"}), "... and no header of the visitor's making");
+    Test::like($r->{"output"}, "line break or NUL byte in the header Location", "... the error says why");
+
+    $r = Fixed->handler("uri" => "/hdr", "args" => "v=fine");
+    Test::is("" . $r->{"headers_out"}->{"X-Given"}, "fine", "header_set");
+    $r = Fixed->handler("uri" => "/hdr", "args" => "v=a%0ab");
+    Test::is_num($r->{"status"}, 500, "header_set with a line feed: an error");
+    Test::ok(!defined($r->{"headers_out"}->{"X-Given"}), "... nothing set");
+    $r = Fixed->handler("uri" => "/hdr_add", "args" => "v=a%0db");
+    Test::is_num($r->{"status"}, 500, "header_add with a carriage return: an error");
+    $r = Fixed->handler("uri" => "/hdr", "args" => "v=a%00b");
+    Test::is_num($r->{"status"}, 500, "header_set with a NUL byte: an error");
+    calls();
+
+    # ------------------------------------ csrf_exempt under an app_path
+    Gelato::Dispatch::setup("Fixed", "csrf" => 1, "csrf_exempt" => ["hook"], "app_path" => "/app");
+
+    $r = Fixed->handler("uri" => "/app/hook", "request_method" => "POST", "request_body" => "x=1");
+    Test::is($r->{"output"}, "hooked", "csrf_exempt names the path inside the application");
+    $r = Fixed->handler("uri" => "/app/form", "request_method" => "POST", "request_body" => "x=1");
+    Test::is_num($r->{"status"}, 403, "... other paths are still checked");
+    calls();
+
+    # ------------------------------------- the private session directory
+    my str $id = "ab" x 24;
+
+    my str $open = $top . "/open";
+    core::mkdir($open, 493);
+    core::chmod($open, 493);
+    my scalar $store = Gelato::Session::File->new("dir" => $open, "private" => 1);
+    $store->save($id, { "k" => "v" }, core::time() + 60, "ada");
+    Test::is_num(mode_of($open), 448, "private: a directory open to others is closed (0700)");
+    Test::is($store->load($id)->[0]->{"k"}, "v", "... and used");
+
+    my str $made = $top . "/made";
+    $store = Gelato::Session::File->new("dir" => $made, "private" => 1);
+    $store->save($id, { "k" => "v" }, core::time() + 60, "");
+    Test::is_num(mode_of($made), 448, "private: a new directory is 0700");
+
+    my str $real = $top . "/real";
+    core::mkdir($real, 448);
+    core::symlink($real, $top . "/link");
+    $store = Gelato::Session::File->new("dir" => $top . "/link", "private" => 1);
+    my str $refused = "";
+    try {
+        $store->save($id, { "k" => "v" }, core::time() + 60, "");
+    } catch ($e) {
+        $refused = "" . $e;
+    }
+    Test::like($refused, "not a directory of its own", "private: a link to a directory is refused");
+    my str $through = $real . "/" . $id;
+    Test::ok(!(-e $through), "... and nothing was written through it");
+
+    my str $shared = $top . "/shared";
+    core::mkdir($shared, 493);
+    core::chmod($shared, 493);
+    $store = Gelato::Session::File->new("dir" => $shared);
+    $store->save($id, { "k" => "v" }, core::time() + 60, "");
+    Test::is_num(mode_of($shared), 493, "without private the directory is left as it is");
+
+    # the default store is a private one
+    Test::is_num(Gelato::Session::default_store()->{"private"}, 1, "the default store is private");
+
+    # -------------------------------------- what a save left behind
+    my str $stale = $shared . "/" . ("cd" x 24) . ".4242.tmp";
+    my str $fresh = $shared . "/" . ("ef" x 24) . ".4243.tmp";
+    core::spew($stale, "{}");
+    core::spew($fresh, "{}");
+    core::utime($stale, core::time() - 7200, core::time() - 7200);
+    $store->sweep();
+    my str $live = $shared . "/" . $id;
+    Test::ok(!(-e $stale), "sweep removes a temporary file older than an hour");
+    Test::ok((-e $fresh) ? 1 : 0, "... not one a save may still be writing");
+    Test::ok((-e $live) ? 1 : 0, "... and not a live session");
+
+    # --------------------------- a database that refuses the session
+    my scalar $dbh = DBI::connect("dbi:SQLite:dbname=" . $top . "/s.db", "", "");
+    my scalar $db = Gelato::Session::DBI->new("dbh" => $dbh);
+    $db->save($id, { "k" => "v" }, core::time() + 60, "ada");
+    Test::is($db->load($id)->[0]->{"k"}, "v", "database store: saved");
+    $db->save($id, { "k" => "w" }, core::time() + 60, "ada");
+    Test::is($db->load($id)->[0]->{"k"}, "w", "... and saved again");
+
+    my scalar $broken = Gelato::Session::DBI->new("dbh" => $dbh, "table" => "no_such_table", "create" => 0);
+    my str $failed = "";
+    try {
+        $broken->save($id, { "k" => "v" }, core::time() + 60, "ada");
+    } catch ($e) {
+        $failed = "" . $e;
+    }
+    Test::like($failed, "the session was not saved", "database store: a save the database refuses is an error, not silence");
+
+    # ... which a request reports and survives
+    Gelato::Dispatch::setup("Fixed", "session" => { "store" => $broken });
+    @warnings = ();
+    $r = Fixed->handler("uri" => "/keep");
+    Test::is($r->{"output"}, "kept", "a request whose session is refused is still answered");
+    Test::like(join("", @warnings), "the session was not saved", "... and Gelato warns");
+    calls();
+
+    # ------------------------- the route list of a relative directory
+    my array @routes = Gelato::Routes::list("Fixed", undef, { "rel" => "public" }, $top);
+    my str $files = "";
+    foreach my scalar $route (@routes) {
+        $files = $route->{"path"} if $route->{"kind"} eq "files";
+    }
+    Test::is($files, "/rel/...", "routes: a static directory relative to root is known as a directory");
+
+    # ----------------------------------------------------- tidy up
+    foreach my str $f ("/public/a.txt", "/public/big.bin", "/open/" . $id, "/made/" . $id, "/shared/" . $id,
+        "/shared/" . ("ef" x 24) . ".4243.tmp", "/link", "/s.db")
+    {
+        core::unlink($top . $f);
+    }
+    foreach my str $d ("/public", "/open", "/made", "/real", "/shared", "") {
+        core::rmdir($top . $d);
+    }
+    Test::ok(!(-e $top), "the scratch directory is gone");
+
+    return Test::done_testing();
+}

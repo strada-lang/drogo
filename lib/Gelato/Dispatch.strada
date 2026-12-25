@@ -33,6 +33,9 @@ version "0.27.0";
 #       the directory the server was started in).
 #   static_max_age - seconds a browser may keep a static file without
 #       asking again (Cache-Control). Default: it asks each time.
+#   static_hooks - 1: init, before_action, the form token check and
+#       cleanup of the root class run for static files too, so a guard
+#       there covers them. Default: a file is sent without them.
 #   csrf - refuse POST, PUT, PATCH and DELETE requests that do not carry
 #       this browser's form token ($self->r()->csrf_field() in each form,
 #       or the header X-CSRF-Token). See Gelato::Guts.
@@ -116,6 +119,8 @@ func local_dispatch(scalar $server, hash %params) scalar {
         "session"        => $params{"session"},
         "mapping"        => $params{"mapping"},
         "static"         => $params{"static"},
+        "root"           => $params{"root"},
+        "static_hooks"   => $params{"static_hooks"},
         "static_max_age" => $params{"static_max_age"}
     });
 
@@ -126,6 +131,8 @@ func local_dispatch(scalar $server, hash %params) scalar {
     if ($app_path ne "" && index($path, $app_path) == 0) {
         $path = substr($path, length($app_path));
     }
+
+    Gelato::Guts::set_option(undef, "path", $path);
 
     # files of the project's directories (static => { prefix => directory })
     if ($params{"static"}) {

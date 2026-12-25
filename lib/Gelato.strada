@@ -71,12 +71,12 @@ func VERSION() str { return "0.27"; }
 # Gelato::routes_text(CLASS) is the same as text, one route a line.
 func routes(str $class) array {
     my scalar $params = Gelato::Dispatch::params_for(Gelato::Dispatch::dispatch_class($class));
-    return Gelato::Routes::list($class, $params->{"mapping"}, $params->{"static"});
+    return Gelato::Routes::list($class, $params->{"mapping"}, $params->{"static"}, $params->{"root"});
 }
 
 func routes_text(str $class) str {
     my scalar $params = Gelato::Dispatch::params_for(Gelato::Dispatch::dispatch_class($class));
-    return Gelato::Routes::text($class, $params->{"mapping"}, $params->{"static"});
+    return Gelato::Routes::text($class, $params->{"mapping"}, $params->{"static"}, $params->{"root"});
 }
 
 # Gelato::dispatch(CLASS, PARAMS...) - what `use Gelato::Dispatch (PARAMS);`

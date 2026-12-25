@@ -1,0 +1,41 @@
+package Fixed;
+
+# For t/fixes.strada. Its parameters are set at run time
+# (Gelato::Dispatch::setup).
+
+use Gelato;
+use Gelato::Dispatch;
+
+our array @calls = ();
+
+func init(scalar $self) { push(@calls, "init"); }
+func before_action(scalar $self) { push(@calls, "before"); }
+func cleanup(scalar $self) { push(@calls, "cleanup"); }
+
+func error(scalar $self) {
+    $self->r()->status(500);
+    $self->r()->print("error: " . $self->r()->get_error());
+}
+
+func home(scalar $self) :Index { $self->r()->print("home"); }
+
+# a redirect to, and a header of, what the request names
+func hop(scalar $self) :Action { $self->r()->redirect("" . $self->r()->param("to")); }
+func hdr(scalar $self) :Action {
+    $self->r()->header_set("X-Given", "" . $self->r()->param("v"));
+    $self->r()->print("set");
+}
+func hdr_add(scalar $self) :Action {
+    $self->r()->header_add("X-Given", "" . $self->r()->param("v"));
+    $self->r()->print("added");
+}
+
+# what other programs post to
+func hook(scalar $self) :Action { $self->r()->print("hooked"); }
+func form(scalar $self) :Action { $self->r()->print("posted"); }
+
+# sets something in the session
+func keep(scalar $self) :Action {
+    $self->r()->session()->set("k", "v");
+    $self->r()->print("kept");
+}

@@ -271,6 +271,7 @@ func handler(scalar $self, hash %custom_params) scalar {
         "static"        => $params->{"static"},
         "root"          => $params->{"root"},
         "static_max_age" => $params->{"static_max_age"},
+        "static_hooks"  => $params->{"static_hooks"},
         "csrf"          => $params->{"csrf"},
         "csrf_exempt"   => $params->{"csrf_exempt"},
         "debug"         => $params->{"debug"},

@@ -91,26 +91,58 @@ func load(scalar $self, str $id) scalar {
     return [$data, int($row->{"expires"}), "" . $row->{"owner"}];
 }
 
+# Run a statement that changes rows: how many it changed, or -1 when the
+# database refused it (a handle reports that by -1 or, with RaiseError, by
+# an exception; why is kept for the message).
+func _change(scalar $self, scalar $conn, str $sql, scalar $params) int {
+    my int $n = -1;
+    try {
+        $n = DBI::exec($conn, $sql, $params);
+    } catch ($e) {
+        $self->{"why"} = "" . $e;
+        return -1;
+    }
+    $self->{"why"} = "" . DBI::errstr($conn) if $n < 0;
+    return $n;
+}
+
 # The row is changed where it exists and added where it does not, so a
-# request that reads the session at the same moment always finds it.
+# request that reads the session at the same moment always finds it. A
+# session the database does not take is an error (Gelato warns that the
+# session was not saved, and the response still goes out).
 func save(scalar $self, str $id, scalar $data, int $expires, str $owner) void {
     my scalar $conn = $self->dbh();
     my str $json = JSON::encode($data);
+    my str $table = $self->{"table"};
 
-    my int $changed = DBI::exec($conn,
-        "UPDATE " . $self->{"table"} . " SET data = ?, expires = ?, owner = ? WHERE id = ?",
-        [$json, $expires, $owner, $id]);
-    return if $changed > 0;
+    my str $update = "UPDATE " . $table . " SET data = ?, expires = ?, owner = ? WHERE id = ?";
+    my array @update = ($json, $expires, $owner, $id);
 
-    # no such row (or a database that reports no change for equal values,
-    # where the insert is then refused and nothing is lost)
-    try {
-        DBI::exec($conn,
-            "INSERT INTO " . $self->{"table"} . " (id, data, expires, owner) VALUES (?, ?, ?, ?)",
-            [$id, $json, $expires, $owner]);
-    } catch ($e) {
-        return;
+    return if $self->_change($conn, $update, \@update) > 0;
+
+    # no such row yet
+    return if $self->_change($conn,
+        "INSERT INTO " . $table . " (id, data, expires, owner) VALUES (?, ?, ?, ?)",
+        [$id, $json, $expires, $owner]) > 0;
+    my str $why = "" . ($self->{"why"} // "");
+
+    # The insert was refused. That is no loss in two cases: another request
+    # added the row in between, or the database reported "no change" for an
+    # update with equal values. In both the row is there: update it and see
+    # that it is. Anything else - the database is gone, the disk is full,
+    # the table is not there - is an error.
+    my int $again = $self->_change($conn, $update, \@update);
+
+    my scalar $row = undef;
+    if ($again >= 0) {
+        try {
+            $row = DBI::selectrow_hashref($conn, "SELECT id FROM " . $table . " WHERE id = ?", [$id]);
+        } catch ($e) {
+            $row = undef;
+        }
     }
+    die("Gelato::Session::DBI: the session was not saved"
+        . ($why ne "" ? ": " . $why : "") . "\n") unless defined($row);
 }
 
 func remove(scalar $self, str $id) void {

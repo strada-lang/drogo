@@ -32,7 +32,7 @@ func _keep(scalar $self, scalar $keep) void {
 }
 
 func remove(scalar $self, str $id) void {
-    $self->_keep(func (str $have, scalar $row) { return $have ne $id; });
+    delete($self->{"rows"}->{$id});
 }
 
 func sweep(scalar $self) void {

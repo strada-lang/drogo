@@ -53,10 +53,11 @@ func prefixes(str $class, str $root, scalar $mapping) array {
     return @found;
 }
 
-# Gelato::Routes::list(ROOT, MAPPING, STATIC) - the routes, sorted by path:
+# Gelato::Routes::list(ROOT, MAPPING, STATIC, DIR) - the routes, sorted by
+# path (DIR is the `root` parameter, which relative static directories are in):
 # { path, class, function, kind } with kind one of Index, Action,
 # ActionMatch, ActionRegex, Path, files.
-func list(str $root, scalar $mapping = undef, scalar $static = undef) array {
+func list(str $root, scalar $mapping = undef, scalar $static = undef, scalar $dir = undef) array {
     my array @routes = ();
 
     foreach my str $class (sort(Gelato::Dispatcher::Attributes::packages())) {
@@ -103,8 +104,13 @@ func list(str $root, scalar $mapping = undef, scalar $static = undef) array {
             $prefix =~ s/\/+$//;
             my str $target = "" . $static->{$key};
 
+            # where it is: relative to the `root` parameter, as when served
+            my str $where = $target;
+            $where = $dir . "/" . $target
+                if (defined($dir) && length("" . $dir) && substr($target, 0, 1) ne "/");
+
             push(@routes, {
-                "path"     => "/" . $prefix . (-d $target ? "/..." : ""),
+                "path"     => "/" . $prefix . (-d $where ? "/..." : ""),
                 "class"    => $target,
                 "function" => "",
                 "kind"     => "files"
@@ -117,8 +123,8 @@ func list(str $root, scalar $mapping = undef, scalar $static = undef) array {
 }
 
 # The list as text, one route a line, in columns.
-func text(str $root, scalar $mapping = undef, scalar $static = undef) str {
-    my array @routes = Gelato::Routes::list($root, $mapping, $static);
+func text(str $root, scalar $mapping = undef, scalar $static = undef, scalar $dir = undef) str {
+    my array @routes = Gelato::Routes::list($root, $mapping, $static, $dir);
 
     my int $wide_path = 4;
     my int $wide_what = 4;

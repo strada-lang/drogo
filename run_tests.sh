@@ -5,7 +5,7 @@ cd "$(dirname "$0")" || exit 1
 STRADA=${STRADA:-strada}
 STRADA_FLAGS=${STRADA_FLAGS:--O0}
 mkdir -p build
-tests=${*:-dispatch attributes mapping hooks before_action static extras sessions params cookies stream client_gone}
+tests=${*:-dispatch attributes mapping hooks before_action static extras sessions fixes params cookies stream client_gone}
 failed=0
 for t in $tests; do
     echo "# t/$t.strada"

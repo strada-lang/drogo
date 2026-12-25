@@ -86,6 +86,10 @@ func set_options(scalar $self, scalar $given) void {
     }
 }
 
+func set_option(scalar $self, str $name, scalar $value) void {
+    $options{$name} = $value;
+}
+
 func option(scalar $self, str $name) scalar {
     return $options{$name};
 }
@@ -363,6 +367,13 @@ func send_file(scalar $self, scalar $path, scalar $content_type = undef) int {
         core::seek($fh, $first, 0);
     }
 
+    # HEAD: the headers of the answer, with its length; the file is not read
+    if (uc("" . Gelato::Guts::request_method()) eq "HEAD") {
+        core::close($fh);
+        Gelato::Guts::header_set(undef, "Content-Length", "" . $count);
+        return 1;
+    }
+
     if ($count <= 262144) {
         my str $data = $count > 0 ? core::fread($fh, $count) : "";
         core::close($fh);
@@ -453,13 +464,31 @@ func dispatching(scalar $self = undef, scalar $arg = undef) int {
 # $self->header_set("Name", "value") - set an output header, replacing any
 # previous value.
 func header_set(scalar $self, scalar $key, scalar $value) void {
+    Gelato::Guts::_check_header($key, $value);
     $request_data{"headers"}->{$key} = $value;
+}
+
+# A header's name or value with a line break or a NUL byte in it would
+# end the header early and let whoever supplied the text write the rest of
+# the response. It is an error: the action dies.
+func _check_header(scalar $key, scalar $value) void {
+    my array @values = ref($value) eq "ARRAY" ? @{$value} : ($value);
+    foreach my scalar $text ($key, @values) {
+        next unless defined($text);
+        my str $t = "" . $text;
+        next unless ($t =~ /[\r\n]/ || index($t, "\0") >= 0);
+
+        my str $named = "" . $key;
+        $named = "name" if ($named =~ /[\r\n]/ || index($named, "\0") >= 0);
+        die("Gelato: a line break or NUL byte in the header " . $named . "; nothing was set\n");
+    }
 }
 
 # $self->header_add("Name", "value") - add an output header without
 # replacing previous values (Set-Cookie). Repeated headers are stored as
 # an array reference.
 func header_add(scalar $self, scalar $key, scalar $value) void {
+    Gelato::Guts::_check_header($key, $value);
     my scalar $headers  = $request_data{"headers"};
     my scalar $existing = $headers->{$key};
 
@@ -814,8 +843,14 @@ func init_dispatcher(scalar $r, hash %params) scalar {
 
     my str $init_class = $base_class || $class;
 
+    # A file of a `static` directory is not an action: init, the form
+    # token check, before_action and cleanup are not run for it, unless
+    # the class asks for them with static_hooks => 1 (a guard in init or
+    # before_action then covers the files too).
+    my int $is_static = ($method eq "gelato_static_file" && !$options{"static_hooks"}) ? 1 : 0;
+
     # pre-run sub, if defined
-    if (UNIVERSAL::can($init_class, "init") && $method ne "error") {
+    if (UNIVERSAL::can($init_class, "init") && $method ne "error" && !$is_static) {
         my int $init_ok = Gelato::Guts::_run_guarded(func () {
             $self->init();
         });
@@ -844,15 +879,15 @@ func init_dispatcher(scalar $r, hash %params) scalar {
             Gelato::Guts::header(undef, "text/html; charset=utf-8");
             Gelato::Guts::print(undef, Gelato::Debug::not_found_page(
                 "" . Gelato::Guts::uri(), $dispatch_note, "" . ($options{"class"} // $init_class),
-                $options{"mapping"}, $options{"static"}));
+                $options{"mapping"}, $options{"static"}, $options{"root"}));
             $skip_action = 1;
         }
 
         # csrf => 1: a request that changes something must carry the form
         # token. Checked after init (which knows who is asking) and before
         # before_action and the action.
-        if (!$skip_action && $options{"csrf"} && $method ne "error" && $method ne "bad_dispatch"
-            && !Gelato::Guts::csrf_ok())
+        if (!$skip_action && !$is_static && $options{"csrf"} && $method ne "error"
+            && $method ne "bad_dispatch" && !Gelato::Guts::csrf_ok())
         {
             Gelato::Guts::_warn("Gelato: " . Gelato::Guts::request_method() . " " . Gelato::Guts::uri()
                 . " refused: no form token, or not the one of this browser\n");
@@ -876,7 +911,7 @@ func init_dispatcher(scalar $r, hash %params) scalar {
             $skip_action = 1;
         }
 
-        if (!$skip_action && $method ne "error" && $method ne "bad_dispatch"
+        if (!$skip_action && !$is_static && $method ne "error" && $method ne "bad_dispatch"
             && UNIVERSAL::can($class, "before_action")
             && !Gelato::Guts::_client_gone())
         {
@@ -908,7 +943,7 @@ func init_dispatcher(scalar $r, hash %params) scalar {
         Gelato::Guts::_send_response();
 
         # post-run sub, if defined
-        if (UNIVERSAL::can($init_class, "cleanup") && $method ne "error"
+        if (UNIVERSAL::can($init_class, "cleanup") && $method ne "error" && !$is_static
             && Gelato::Guts::dispatching())
         {
             Gelato::Guts::_run_guarded(func () {
@@ -1050,7 +1085,8 @@ func csrf_ok(scalar $self = undef) int {
 
     my scalar $exempt = $options{"csrf_exempt"};
     if (ref($exempt) eq "ARRAY") {
-        my str $path = "" . Gelato::Guts::uri();
+        # the path inside the application (app_path taken off)
+        my str $path = "" . ($options{"path"} // Gelato::Guts::uri());
         $path =~ s/^\/+//;
         foreach my scalar $e (@{$exempt}) {
             my str $prefix = "" . $e;
@@ -1121,7 +1157,8 @@ func field(scalar $self, scalar $name) str {
 
 # $self->redirect($url [, $status]) - answer with a redirect and end the
 # action. 303 by default: the browser fetches $url with GET, which is
-# what is wanted after a form was handled.
+# what is wanted after a form was handled. A $url with a line break in
+# it is an error (see header_set).
 func redirect(scalar $self, scalar $url, scalar $status = undef) void {
     Gelato::Guts::status(undef, defined($status) ? int($status) : 303);
     Gelato::Guts::location(undef, $url);

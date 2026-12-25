@@ -6,6 +6,12 @@ version "0.27.0";
 # and every worker process of a server sees the same sessions.
 #
 #   Gelato::Session::File->new(dir => "var/sessions")
+#   Gelato::Session::File->new(dir => "/tmp/myapp-sessions", private => 1)
+#
+# private => 1: the directory must belong to this user and be closed to
+# everyone else (it is closed if it is not; one that belongs to someone
+# else, or is a link, is refused). For a directory in a place other
+# users can write to.
 #
 # The directory is made (mode 0700) when it is not there. A file is
 # written under another name and renamed, so a reader never sees half of
@@ -17,14 +23,44 @@ use JSON;
 func new(scalar $class, hash %p) scalar {
     my str $dir = "" . ($p{"dir"} // "");
     die("Gelato::Session::File: no dir given\n") if $dir eq "";
-    return bless({ "dir" => $dir, "made" => 0 }, "Gelato::Session::File");
+    return bless({ "dir" => $dir, "made" => 0, "private" => ($p{"private"} ? 1 : 0) },
+        "Gelato::Session::File");
 }
 
+# The directory, made if needed. With private => 1 it is also checked:
+# whoever can write into the directory can read every session and make
+# one up, so in a place others can write to (/tmp, where Gelato's default
+# is) it must be a real directory, not a link, that belongs to this user
+# and that nobody else can enter. Another user could have made one of
+# that name first: that one is refused, never used.
 func dir(scalar $self) str {
     unless ($self->{"made"}) {
-        core::mkdir($self->{"dir"}, 448) unless -d $self->{"dir"};
-        die("Gelato::Session::File: cannot make the directory " . $self->{"dir"} . "\n")
-            unless -d $self->{"dir"};
+        my str $dir = $self->{"dir"};
+
+        core::mkdir($dir, 448) unless -d $dir;
+        die("Gelato::Session::File: cannot make the directory " . $dir . "\n") unless -d $dir;
+
+        if ($self->{"private"}) {
+            my scalar $st = core::lstat($dir);
+            die("Gelato::Session::File: cannot examine " . $dir . "\n") unless defined($st);
+
+            # 0170000 = the file type bits, 0040000 = a directory
+            die("Gelato::Session::File: " . $dir . " is not a directory of its own (a link?): not used."
+                . " Give the session store a directory: session => { store => ... }\n")
+                unless (int($st->{"mode"}) & 61440) == 16384;
+
+            die("Gelato::Session::File: " . $dir . " belongs to another user: not used."
+                . " Remove it, or give the session store a directory: session => { store => ... }\n")
+                unless int($st->{"uid"}) == core::getuid();
+
+            if (int($st->{"mode"}) & 63) {
+                core::chmod($dir, 448);
+                my scalar $again = core::lstat($dir);
+                die("Gelato::Session::File: " . $dir . " is open to other users and could not be closed\n")
+                    unless (defined($again) && (int($again->{"mode"}) & 63) == 0);
+            }
+        }
+
         $self->{"made"} = 1;
     }
     return $self->{"dir"};
@@ -77,8 +113,16 @@ func remove(scalar $self, str $id) void {
 func sweep(scalar $self) void {
     my int $now = core::time();
     foreach my str $name (core::readdir($self->dir())) {
-        next unless Gelato::Session::File::ok_id($name);
         my str $file = $self->{"dir"} . "/" . $name;
+
+        # what a save left behind when its process died before the rename
+        if ($name =~ /^[0-9a-f]{48}\.\d+\.tmp$/) {
+            my scalar $st = core::stat($file);
+            core::unlink($file) if (defined($st) && int($st->{"mtime"}) < $now - 3600);
+            next;
+        }
+
+        next unless Gelato::Session::File::ok_id($name);
         my scalar $row = Gelato::Session::File::read_file($file);
         core::unlink($file) if (!defined($row) || int($row->{"e"}) < $now);
     }

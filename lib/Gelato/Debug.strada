@@ -48,9 +48,9 @@ func error_page(scalar $info) str {
         . (length("" . ($info->{"args"} // "")) ? "?" . Gelato::Debug::h($info->{"args"}) : "") . "</pre>");
 }
 
-func routes_table(str $root, scalar $mapping, scalar $static) str {
+func routes_table(str $root, scalar $mapping, scalar $static, scalar $dir = undef) str {
     my str $rows = "";
-    foreach my scalar $r (Gelato::Routes::list($root, $mapping, $static)) {
+    foreach my scalar $r (Gelato::Routes::list($root, $mapping, $static, $dir)) {
         $rows .= "<tr><td>" . Gelato::Debug::h($r->{"path"}) . "</td><td>"
             . Gelato::Debug::h(Gelato::Routes::target($r)) . "</td><td>" . Gelato::Debug::h($r->{"kind"}) . "</td></tr>\n";
     }
@@ -58,9 +58,9 @@ func routes_table(str $root, scalar $mapping, scalar $static) str {
 }
 
 # The page for a path that has no page.
-func not_found_page(str $uri, str $why, str $root, scalar $mapping, scalar $static) str {
+func not_found_page(str $uri, str $why, str $root, scalar $mapping, scalar $static, scalar $dir = undef) str {
     return Gelato::Debug::layout("No page for " . $uri,
         "<pre>" . Gelato::Debug::h($why eq "" ? "nothing dispatches " . $uri : $why) . "</pre>"
         . "<h2>Routes of " . Gelato::Debug::h($root) . "</h2>"
-        . Gelato::Debug::routes_table($root, $mapping, $static));
+        . Gelato::Debug::routes_table($root, $mapping, $static, $dir));
 }

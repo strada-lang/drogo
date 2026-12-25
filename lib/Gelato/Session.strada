@@ -24,7 +24,9 @@ version "0.27.0";
 #   store   where the data is: a store object, or a function that returns
 #           one (called once in each process, the first time a session is
 #           used). Default: Gelato::Session::File in
-#           $TMPDIR/gelato-sessions-UID.
+#           $TMPDIR/gelato-sessions-UID, which must be a directory of
+#           this user that nobody else can enter (it is made that way;
+#           one that is someone else's is refused).
 #   ttl     seconds a session lives after it was last saved (default
 #           604800, a week). One that is used past half of that is saved
 #           again and its cookie renewed, so it lasts while it is used.
@@ -62,7 +64,7 @@ func default_store() scalar {
     unless (defined($default_store)) {
         my str $tmp = "" . (core::getenv("TMPDIR") // "/tmp");
         $default_store = Gelato::Session::File->new(
-            "dir" => $tmp . "/gelato-sessions-" . core::getuid());
+            "dir" => $tmp . "/gelato-sessions-" . core::getuid(), "private" => 1);
     }
     return $default_store;
 }
@@ -152,11 +154,7 @@ func set(scalar $self, str $name, scalar $value) void {
 
 func remove(scalar $self, str $name) void {
     return unless exists($self->{"data"}->{$name});
-    my hash %kept = ();
-    foreach my str $key (keys(%{$self->{"data"}})) {
-        $kept{$key} = $self->{"data"}->{$key} unless $key eq $name;
-    }
-    $self->{"data"}  = \%kept;
+    delete($self->{"data"}->{$name});
     $self->{"dirty"} = 1;
 }
 

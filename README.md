@@ -178,7 +178,7 @@ sets it up. `store` is a store object, or a function that returns one
 
 | Store | Where the data is |
 |---|---|
-| `Gelato::Session::File->new(dir => "var/sessions")` | one file a session. The default (`$TMPDIR/gelato-sessions-UID`); works under every server |
+| `Gelato::Session::File->new(dir => "var/sessions")` | one file a session. The default (`$TMPDIR/gelato-sessions-UID`, which must belong to this user and is closed to everyone else; one made by someone else is refused); works under every server. `private => 1` asks the same of your own directory |
 | `Gelato::Session::DBI->new(connect => FUNCTION)` | a table of a database, through Strada's DBI |
 | `Gelato::Session::Custom->new(load => ..., save => ..., remove => ...)` | whatever your three functions talk to (Redis, memcached, another library) |
 | `Gelato::Session::Memory->new()` | a hash of the process: tests, and a one-process server |
@@ -231,7 +231,8 @@ before `before_action` and the action, unless it carries this browser's
 token: the form field `_csrf` that `csrf_field()` writes, or the header
 `X-CSRF-Token` with `csrf_token()`. The token is a cookie only this site
 can read (`gelato_csrf`), so it needs no session. `csrf_exempt =>
-["api/hooks"]` lists path prefixes that are not checked; a class's own
+["api/hooks"]` lists path prefixes that are not checked (paths inside the
+application: without its `app_path`); a class's own
 `csrf_failed` method replaces the 403 page.
 
 ### Helpers
@@ -276,6 +277,9 @@ Not in Perl's Drogo; each is described in its own section below or above.
   project's directories, with `ETag`, byte ranges and `static_max_age`.
 - `start_stream([TYPE])`: a response sent as it is produced.
 - `set_warn_handler`: Gelato's warnings handed to a function.
+- `header_set`, `header_add`, `location` and `redirect` refuse a name or
+  value with a line break or a NUL byte in it (the action dies, so text
+  from a request cannot add headers to the response).
 - `gelato.mk`: the build of an application from module objects.
 
 ### Not ported
@@ -324,11 +328,15 @@ directory the server was started in. A request for a directory gets its
   anything that lies outside the directory once symbolic links are
   followed, anything that is not a regular file.
 - A path under a static prefix is never looked for among the actions.
-- `init` and `before_action` of the root class run for these requests
-  too, so a guard there covers the files.
+- A file is sent without `init`, `before_action`, the form token check
+  and `cleanup`: it is not an action. `static_hooks => 1` on the same
+  line runs them (those of the root class) for files too, so a guard
+  there covers the files; or send a guarded file from an action with
+  `send_file`.
 - A file up to 256 KB is an ordinary response with a `Content-Length`; a
-  larger one is streamed in 64 KB pieces (see Streaming for what each
-  server does with that).
+  larger one is streamed in 64 KB pieces, without a `Content-Length`
+  (see Streaming for what each server does with that). A HEAD request
+  gets the headers with the file's length, and the file is not read.
 
 To send a file from an action: `$self->r()->send_file(PATH [, TYPE])`,
 which returns 0 when PATH is not a readable regular file. It uses PATH as
@@ -449,7 +457,7 @@ examples/tracker-objects/             the same application, its own copy, built 
 ## Tests
 
 ```
-make test          # 431 unit tests: dispatch, attributes, mapping, hooks, before_action, static, extras, sessions, params, cookies, stream, client_gone
+make test          # 477 unit tests: dispatch, attributes, mapping, hooks, before_action, static, extras, sessions, fixes, params, cookies, stream, client_gone
 make integration   # 57 checks with curl against Cannoli (.so) and HTTP::Server
 make example       # build/example_app.so, build/example_http
 ```
