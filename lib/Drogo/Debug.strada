@@ -1,0 +1,66 @@
+package Drogo::Debug;
+version "0.27.0";
+
+# Drogo::Debug - the pages of development mode. (An addition to Perl's
+# Drogo.)
+#
+#   use Drogo::Dispatch (debug => 1);
+#
+# An exception in init, before_action or an action is then answered with
+# a page that shows it, where it was thrown and what was asked for, in
+# place of the application's error handler; a path with no page is
+# answered with what the dispatcher looked for and the list of routes, in
+# place of bad_dispatch. Both name internals: never switch it on where
+# strangers can reach the server.
+
+use Drogo::Routes;
+
+func h(scalar $text) str {
+    my str $s = defined($text) ? "" . $text : "";
+    $s =~ s/&/&amp;/g;
+    $s =~ s/</&lt;/g;
+    $s =~ s/>/&gt;/g;
+    $s =~ s/"/&quot;/g;
+    return $s;
+}
+
+func layout(str $title, str $body) str {
+    return "<!doctype html>\n<html><head><meta charset=\"utf-8\"><title>" . Drogo::Debug::h($title) . "</title>"
+        . "<style>body{font:15px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem;color:#222}"
+        . "h1{font-size:1.3rem}h2{font-size:1rem;margin-top:1.5rem}"
+        . "pre{background:#f6f6f6;padding:.75rem;overflow:auto;white-space:pre-wrap}"
+        . "table{border-collapse:collapse}td,th{text-align:left;padding:.15rem .9rem .15rem 0;font:13px ui-monospace,monospace}"
+        . ".tag{color:#888;font-size:.85rem}</style></head><body>\n"
+        . "<p class=\"tag\">Drogo development mode (debug =&gt; 1)</p>\n"
+        . "<h1>" . Drogo::Debug::h($title) . "</h1>\n" . $body . "\n</body></html>\n";
+}
+
+# The page for an exception. $info: error, trace, class, method, uri,
+# request_method, args.
+func error_page(scalar $info) str {
+    my str $trace = "" . ($info->{"trace"} // "");
+    $trace = "(no trace was recorded)" if $trace eq "";
+
+    return Drogo::Debug::layout("Exception in " . $info->{"class"} . "::" . $info->{"method"},
+        "<pre>" . Drogo::Debug::h($info->{"error"}) . "</pre>"
+        . "<h2>Thrown at</h2><pre>" . Drogo::Debug::h($trace) . "</pre>"
+        . "<h2>Request</h2><pre>" . Drogo::Debug::h($info->{"request_method"}) . " " . Drogo::Debug::h($info->{"uri"})
+        . (length("" . ($info->{"args"} // "")) ? "?" . Drogo::Debug::h($info->{"args"}) : "") . "</pre>");
+}
+
+func routes_table(str $root, scalar $mapping, scalar $static) str {
+    my str $rows = "";
+    foreach my scalar $r (Drogo::Routes::list($root, $mapping, $static)) {
+        $rows .= "<tr><td>" . Drogo::Debug::h($r->{"path"}) . "</td><td>"
+            . Drogo::Debug::h(Drogo::Routes::target($r)) . "</td><td>" . Drogo::Debug::h($r->{"kind"}) . "</td></tr>\n";
+    }
+    return "<table><tr><th>Path</th><th>Answered by</th><th></th></tr>\n" . $rows . "</table>";
+}
+
+# The page for a path that has no page.
+func not_found_page(str $uri, str $why, str $root, scalar $mapping, scalar $static) str {
+    return Drogo::Debug::layout("No page for " . $uri,
+        "<pre>" . Drogo::Debug::h($why eq "" ? "nothing dispatches " . $uri : $why) . "</pre>"
+        . "<h2>Routes of " . Drogo::Debug::h($root) . "</h2>"
+        . Drogo::Debug::routes_table($root, $mapping, $static));
+}

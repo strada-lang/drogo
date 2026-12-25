@@ -1,0 +1,88 @@
+package Sess;
+
+# For t/sessions.strada. The store is chosen at run time
+# (Drogo::Dispatch::setup).
+
+use Drogo;
+use Drogo::Dispatch;
+
+func home(scalar $self) :Index {
+    $self->r()->print("plain");
+}
+
+func put(scalar $self) :Action {
+    my scalar $s = $self->r()->session();
+    $s->set($self->r()->field("k"), $self->r()->field("v"));
+    $self->r()->print("put");
+}
+
+func show(scalar $self) :Action {
+    my scalar $s = $self->r()->session();
+    my array @out = ();
+    foreach my str $name ($s->names()) {
+        push(@out, $name . "=" . $s->get($name));
+    }
+    $self->r()->print("active=" . $s->active() . " owner=" . $s->owner() . " " . join(",", @out));
+}
+
+func deep(scalar $self) :Action {
+    my scalar $s = $self->r()->session();
+    $s->set("cart", { "items" => ["pen", "ink"], "n" => 2 });
+    $s->set("count", int($s->get("count") // 0) + 1);
+    $self->r()->print("count=" . $s->get("count"));
+}
+
+func cart(scalar $self) :Action {
+    my scalar $c = $self->r()->session()->get("cart");
+    $self->r()->print(join("+", @{$c->{"items"}}) . " n=" . $c->{"n"});
+}
+
+func signin(scalar $self) :Action {
+    my scalar $s = $self->r()->session();
+    $s->regenerate();
+    $s->owner($self->r()->field("who"));
+    $s->set("user", $self->r()->field("who"));
+    $self->r()->print("in");
+}
+
+func signout(scalar $self) :Action {
+    $self->r()->session()->destroy();
+    $self->r()->print("out");
+}
+
+func drop(scalar $self) :Action {
+    my scalar $s = $self->r()->session();
+    $s->remove($self->r()->field("k"));
+    $self->r()->print("has=" . $s->has($self->r()->field("k")));
+}
+
+func wipe(scalar $self) :Action {
+    $self->r()->session()->clear();
+    $self->r()->print("wiped");
+}
+
+func others(scalar $self) :Action {
+    my scalar $s = $self->r()->session();
+    $self->r()->print("n=" . $s->store()->count_owned($self->r()->field("who")));
+}
+
+func kick(scalar $self) :Action {
+    my scalar $s = $self->r()->session();
+    $self->r()->print("gone=" . $s->store()->remove_owned($self->r()->field("who")));
+}
+
+func late(scalar $self) :Action {
+    $self->r()->start_stream("text/plain");
+    $self->r()->print("streamed");
+    $self->r()->session()->set("late", "yes");
+}
+
+func boom(scalar $self) :Action {
+    $self->r()->session()->set("before", "throw");
+    die("no\n");
+}
+
+func error(scalar $self) {
+    $self->r()->status(500);
+    $self->r()->print("error page");
+}

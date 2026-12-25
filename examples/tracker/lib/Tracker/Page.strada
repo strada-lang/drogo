@@ -14,18 +14,14 @@ package Tracker::Page;
 
 use Tracker::Store;
 
-# Text made safe for HTML.
+# Short names for what Drogo's request object does: text made safe for
+# HTML, a trimmed form field, is this a POST, answer with a redirect.
 func h(scalar $self, scalar $text) str {
-    my str $s = defined($text) ? "" . $text : "";
-    $s =~ s/&/&amp;/g;
-    $s =~ s/</&lt;/g;
-    $s =~ s/>/&gt;/g;
-    $s =~ s/"/&quot;/g;
-    return $s;
+    return $self->r()->escape_html($text);
 }
 
 # The signed-in user's name, or "". Tracker::init finds it from the
-# session cookie.
+# session.
 func user(scalar $self) str {
     return "" . ($self->{"user"} // "");
 }
@@ -48,24 +44,15 @@ func db(scalar $self) scalar {
 }
 
 func is_post(scalar $self) int {
-    return "" . $self->r()->request_method() eq "POST" ? 1 : 0;
+    return $self->r()->is_post();
 }
 
-# A form field or query parameter, trimmed; "" when it was not sent.
 func field(scalar $self, str $name) str {
-    my scalar $value = $self->r()->param($name);
-    return "" unless defined($value);
-    my str $text = ref($value) eq "ARRAY" ? "" . $value->[0] : "" . $value;
-    $text =~ s/^\s+//;
-    $text =~ s/\s+$//;
-    return $text;
+    return $self->r()->field($name);
 }
 
-# Answer with a redirect and end the action.
 func redirect(scalar $self, str $to) void {
-    $self->r()->status(303);
-    $self->r()->location($to);
-    $self->r()->detach();
+    $self->r()->redirect($to);
 }
 
 func stamp(scalar $self, scalar $epoch) str {

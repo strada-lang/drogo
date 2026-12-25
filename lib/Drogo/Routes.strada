@@ -1,0 +1,143 @@
+package Drogo::Routes;
+version "0.27.0";
+
+# Drogo::Routes - what an application answers, as a list. (An addition to
+# Perl's Drogo.) Paths are found by class names, so there is no table to
+# read; this makes one from the dispatch flags.
+#
+#   say(Drogo::routes_text("Shop"));          # see Drogo.strada
+#
+#   /                     Shop::home               Index
+#   /cart/                Shop::cart::home         Index
+#   /cart/add             Shop::cart::add          Action
+#   /item/*               Shop::item               ActionMatch
+#   /orders/ ~ ^(\d+)$    Shop::orders::show       ActionRegex
+#   /assets/...           public                   files
+#
+# A class is listed under every path that reaches it: by its name below
+# the root class, and by a `mapping` entry. Classes that no path reaches
+# are left out.
+
+use Drogo::Dispatcher::Attributes;
+
+# The path prefixes ("" for the root, "/a/b") under which $class is
+# reached from $root.
+func prefixes(str $class, str $root, scalar $mapping) array {
+    my array @found = ();
+
+    if (ref($mapping) eq "HASH") {
+        foreach my str $key (sort(keys(%{$mapping}))) {
+            my str $target = "" . $mapping->{$key};
+            my str $prefix = $key;
+            $prefix =~ s/^\/+//;
+            $prefix =~ s/\/+$//;
+
+            if ($class eq $target) {
+                push(@found, "/" . $prefix);
+            } elsif (index($class, $target . "::") == 0) {
+                my str $rest = substr($class, length($target) + 2);
+                $rest =~ s/::/\//g;
+                push(@found, "/" . $prefix . "/" . $rest);
+            }
+        }
+    }
+
+    if ($class eq $root) {
+        push(@found, "");
+    } elsif (index($class, $root . "::") == 0) {
+        my str $rest = substr($class, length($root) + 2);
+        $rest =~ s/::/\//g;
+        push(@found, "/" . $rest);
+    }
+
+    return @found;
+}
+
+# Drogo::Routes::list(ROOT, MAPPING, STATIC) - the routes, sorted by path:
+# { path, class, function, kind } with kind one of Index, Action,
+# ActionMatch, ActionRegex, Path, files.
+func list(str $root, scalar $mapping = undef, scalar $static = undef) array {
+    my array @routes = ();
+
+    foreach my str $class (sort(Drogo::Dispatcher::Attributes::packages())) {
+        next unless UNIVERSAL::can($class, "get_dispatch_flags");
+
+        my scalar $flags = Drogo::Dispatcher::Attributes::get_dispatch_flags($class);
+
+        foreach my str $prefix (Drogo::Routes::prefixes($class, $root, $mapping)) {
+            foreach my str $name (sort(keys(%{$flags}))) {
+                my str $flag = "" . $flags->{$name};
+                my str $path = "";
+                my str $kind = "";
+
+                if ($flag eq "index") {
+                    $path = $prefix . "/";
+                    $kind = "Index";
+                } elsif ($flag eq "action") {
+                    $path = $prefix . "/" . $name;
+                    $kind = "Action";
+                } elsif ($flag eq "action_match") {
+                    $path = $prefix . "/" . $name . "/*";
+                    $kind = "ActionMatch";
+                } elsif (index($flag, "action_regex-") == 0) {
+                    $path = $prefix . "/ ~ " . substr($flag, 13);
+                    $kind = "ActionRegex";
+                } elsif (index($flag, "path-") == 0) {
+                    $path = $prefix . "/" . substr($flag, 5);
+                    $kind = "Path";
+                } else {
+                    next;
+                }
+
+                push(@routes, {
+                    "path" => $path, "class" => $class, "function" => $name, "kind" => $kind
+                });
+            }
+        }
+    }
+
+    if (ref($static) eq "HASH") {
+        foreach my str $key (sort(keys(%{$static}))) {
+            my str $prefix = $key;
+            $prefix =~ s/^\/+//;
+            $prefix =~ s/\/+$//;
+            my str $target = "" . $static->{$key};
+
+            push(@routes, {
+                "path"     => "/" . $prefix . (-d $target ? "/..." : ""),
+                "class"    => $target,
+                "function" => "",
+                "kind"     => "files"
+            });
+        }
+    }
+
+    my array @sorted = sort { $a->{"path"} cmp $b->{"path"}; } @routes;
+    return @sorted;
+}
+
+# The list as text, one route a line, in columns.
+func text(str $root, scalar $mapping = undef, scalar $static = undef) str {
+    my array @routes = Drogo::Routes::list($root, $mapping, $static);
+
+    my int $wide_path = 4;
+    my int $wide_what = 4;
+    foreach my scalar $r (@routes) {
+        my str $what = Drogo::Routes::target($r);
+        $wide_path = length($r->{"path"}) if length($r->{"path"}) > $wide_path;
+        $wide_what = length($what) if length($what) > $wide_what;
+    }
+
+    my str $out = "";
+    foreach my scalar $r (@routes) {
+        $out .= sprintf("%-" . $wide_path . "s  %-" . $wide_what . "s  %s\n",
+            $r->{"path"}, Drogo::Routes::target($r), $r->{"kind"});
+    }
+    return $out;
+}
+
+# "Class::function", or the directory for files.
+func target(scalar $route) str {
+    return "" . $route->{"class"} if $route->{"function"} eq "";
+    return $route->{"class"} . "::" . $route->{"function"};
+}

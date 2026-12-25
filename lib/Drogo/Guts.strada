@@ -13,6 +13,8 @@ version "0.27.0";
 
 use Drogo::Cookie;
 use Drogo::Static;
+use Drogo::Debug;
+use Drogo::Session;
 
 # --- status codes -------------------------------------------------------
 # Perl's `use constant` exports become functions: Drogo::Guts::HTTP_OK().
@@ -68,6 +70,25 @@ our str $dispatch_note = "";
 
 # Set by _run_guarded: 1 when the block it ran ended with detach().
 our int $run_detached = 0;
+
+# Where the exception that aborted the request was thrown.
+our str $die_trace = "";
+
+# The parameters of the dispatch class's `use Drogo::Dispatch (...)` line
+# for the request being handled (csrf, debug, mapping, static, class).
+our hash %options = ();
+
+func set_options(scalar $self, scalar $given) void {
+    %options = ();
+    return unless ref($given) eq "HASH";
+    foreach my str $key (keys(%{$given})) {
+        $options{$key} = $given->{$key};
+    }
+}
+
+func option(scalar $self, str $name) scalar {
+    return $options{$name};
+}
 
 # Where warnings go. Perl's Drogo uses warn(), which tests intercept with
 # $SIG{__WARN__}; here a handler can be installed instead.
@@ -137,6 +158,9 @@ func dispatch(scalar $r, hash %params) scalar {
 
 # Release what the request held: uploaded files of multipart requests.
 func cleanup(scalar $r = undef) void {
+    # what a streaming action set in its session after the headers went
+    Drogo::Guts::_session_flush();
+
     my scalar $parts = $request_data{"request_parts"};
     if ($parts) {
         foreach my scalar $part (@{$parts}) {
@@ -241,6 +265,9 @@ func start_stream(scalar $self = undef, scalar $content_type = undef) void {
     Drogo::Guts::header_set(undef, "Content-Type", $content_type)
         if (defined($content_type) && length($content_type));
 
+    # what the session changed so far, and its cookie, before the headers
+    Drogo::Guts::_session_flush();
+
     # the action has the response from here on
     Drogo::Guts::dispatching(undef, 0);
 
@@ -260,10 +287,15 @@ func start_stream(scalar $self = undef, scalar $content_type = undef) void {
 # been sent or changed then: answer 404 yourself).
 #
 # The content type is taken from the file name unless given. The response
-# carries Last-Modified, and a request whose If-Modified-Since equals it
-# is answered 304 without a body. A file up to 256 KB is sent as an
-# ordinary response (with a Content-Length); a larger one is streamed in
-# 64 KB pieces, as after start_stream, and is never whole in memory.
+# carries Last-Modified, an ETag and Accept-Ranges: bytes.
+#   - If-None-Match that names the ETag, or (without it) If-Modified-Since
+#     equal to Last-Modified: 304, no body.
+#   - Range with one byte range: 206 and that part (416 when it lies
+#     outside the file). If-Range must name the ETag or the date, else the
+#     whole file is sent.
+# Up to 256 KB is sent as an ordinary response (with a Content-Length);
+# more is streamed in 64 KB pieces, as after start_stream, and is never
+# whole in memory.
 #
 # PATH is used as given: for a path that comes from a request, find the
 # file with Drogo::Static::resolve(DIRECTORY, REQUESTED), which refuses
@@ -280,38 +312,90 @@ func send_file(scalar $self, scalar $path, scalar $content_type = undef) int {
     my scalar $fh = core::open($file, "rb");
     return 0 unless defined($fh);
 
+    my int $size = int($st->{"size"});
     my str $type = (defined($content_type) && length($content_type))
         ? "" . $content_type : Drogo::Static::content_type($file);
     my str $modified = Drogo::Static::http_date(int($st->{"mtime"}));
+    my str $etag     = Drogo::Static::etag($size, int($st->{"mtime"}));
 
     Drogo::Guts::header_set(undef, "Content-Type", $type);
     Drogo::Guts::header_set(undef, "Last-Modified", $modified);
+    Drogo::Guts::header_set(undef, "ETag", $etag);
+    Drogo::Guts::header_set(undef, "Accept-Ranges", "bytes");
 
-    my scalar $since = Drogo::Guts::header_in(undef, "If-Modified-Since");
-    if (defined($since) && "" . $since eq $modified) {
+    # not modified
+    my scalar $none_match = Drogo::Guts::header_in(undef, "If-None-Match");
+    my scalar $since      = Drogo::Guts::header_in(undef, "If-Modified-Since");
+    my int $fresh = 0;
+    if (defined($none_match) && length("" . $none_match)) {
+        $fresh = Drogo::Guts::_etag_listed("" . $none_match, $etag);
+    } elsif (defined($since) && "" . $since eq $modified) {
+        $fresh = 1;
+    }
+    if ($fresh) {
         core::close($fh);
         Drogo::Guts::status(undef, 304);
         return 1;
     }
 
-    my int $size = int($st->{"size"});
+    # one byte range
+    my int $first = 0;
+    my int $count = $size;
 
-    if ($size <= 262144) {
-        my str $data = $size > 0 ? core::fread($fh, $size) : "";
+    my scalar $range = Drogo::Static::byte_range(Drogo::Guts::header_in(undef, "Range"), $size);
+    my scalar $if_range = Drogo::Guts::header_in(undef, "If-Range");
+    if (defined($range) && defined($if_range) && length("" . $if_range)) {
+        $range = undef unless ("" . $if_range eq $etag || "" . $if_range eq $modified);
+    }
+
+    if (defined($range)) {
+        if ($range->[0] < 0) {
+            core::close($fh);
+            Drogo::Guts::header_set(undef, "Content-Range", "bytes */" . $size);
+            Drogo::Guts::status(undef, 416);
+            return 1;
+        }
+        $first = $range->[0];
+        $count = $range->[1] - $range->[0] + 1;
+        Drogo::Guts::header_set(undef, "Content-Range",
+            "bytes " . $range->[0] . "-" . $range->[1] . "/" . $size);
+        Drogo::Guts::status(undef, 206);
+        core::seek($fh, $first, 0);
+    }
+
+    if ($count <= 262144) {
+        my str $data = $count > 0 ? core::fread($fh, $count) : "";
         core::close($fh);
         Drogo::Guts::print(undef, $data);
         return 1;
     }
 
     Drogo::Guts::start_stream(undef, $type);
-    while (1) {
-        my str $piece = core::fread($fh, 65536);
-        last unless length($piece);
+    my int $left = $count;
+    while ($left > 0) {
+        my str $piece = core::fread($fh, $left > 65536 ? 65536 : $left);
+        my int $got = core::byte_length($piece);
+        last unless $got;
         Drogo::Guts::print(undef, $piece);
+        $left = $left - $got;
     }
     core::close($fh);
 
     return 1;
+}
+
+# Does an If-None-Match value ("*", or a list of tags) name $etag? Weak
+# and strong forms of a tag count as the same.
+func _etag_listed(str $header, str $etag) int {
+    foreach my str $item (split(",", $header)) {
+        my str $tag = $item;
+        $tag =~ s/^\s+//;
+        $tag =~ s/\s+$//;
+        return 1 if $tag eq "*";
+        $tag =~ s/^W\///;
+        return 1 if $tag eq $etag;
+    }
+    return 0;
 }
 
 # $self->streaming - true once start_stream has been called.
@@ -630,6 +714,8 @@ func _client_gone() int {
 # Send the headers and the buffered output, unless the application has
 # taken over the response or the client has gone.
 func _send_response() void {
+    Drogo::Guts::_session_flush();
+
     return unless (Drogo::Guts::auto_header() && Drogo::Guts::dispatching());
     return if Drogo::Guts::_client_gone();
 
@@ -664,6 +750,23 @@ func _dispatch_to_error_handler(scalar $r, scalar $params, scalar $self,
         # you've got an error in your error handler
         Drogo::Guts::_warn("Error in error handler... (" . $class . "::error)\n");
         return Drogo::Guts::init_error(undef, $r, $sub_call);
+    }
+
+    # development mode: show the exception, not the application's page
+    if ($options{"debug"}) {
+        Drogo::Guts::_reset_request_data($r, $params);
+        Drogo::Guts::status(undef, 500);
+        Drogo::Guts::header(undef, "text/html; charset=utf-8");
+        Drogo::Guts::print(undef, Drogo::Debug::error_page({
+            "error"          => $die_error,
+            "trace"          => $die_trace,
+            "class"          => $class,
+            "method"         => $method,
+            "uri"            => Drogo::Guts::uri(),
+            "request_method" => Drogo::Guts::request_method(),
+            "args"           => Drogo::Guts::args()
+        }));
+        return Drogo::Guts::_finish_request($r);
     }
 
     unless (UNIVERSAL::can($init_class, "error")) {
@@ -733,7 +836,47 @@ func init_dispatcher(scalar $r, hash %params) scalar {
         # printed, and the action does not run. Not run for the error and
         # bad_dispatch handlers, which are not actions.
         my int $skip_action = 0;
-        if ($method ne "error" && $method ne "bad_dispatch"
+
+        # development mode: a path with no page gets what was looked for
+        # and the routes, not the application's bad_dispatch
+        if ($method eq "bad_dispatch" && $options{"debug"}) {
+            Drogo::Guts::status(undef, 404);
+            Drogo::Guts::header(undef, "text/html; charset=utf-8");
+            Drogo::Guts::print(undef, Drogo::Debug::not_found_page(
+                "" . Drogo::Guts::uri(), $dispatch_note, "" . ($options{"class"} // $init_class),
+                $options{"mapping"}, $options{"static"}));
+            $skip_action = 1;
+        }
+
+        # csrf => 1: a request that changes something must carry the form
+        # token. Checked after init (which knows who is asking) and before
+        # before_action and the action.
+        if (!$skip_action && $options{"csrf"} && $method ne "error" && $method ne "bad_dispatch"
+            && !Drogo::Guts::csrf_ok())
+        {
+            Drogo::Guts::_warn("Drogo: " . Drogo::Guts::request_method() . " " . Drogo::Guts::uri()
+                . " refused: no form token, or not the one of this browser\n");
+
+            my int $refused_ok = 1;
+            if (UNIVERSAL::can($class, "csrf_failed")) {
+                $refused_ok = Drogo::Guts::_run_guarded(func () {
+                    $self->csrf_failed();
+                });
+            } else {
+                Drogo::Guts::status(undef, 403);
+                Drogo::Guts::header(undef, "text/plain; charset=utf-8");
+                Drogo::Guts::print(undef, "Forbidden: the form token is missing or wrong. "
+                    . "Load the page again and resend the form.\n");
+            }
+
+            return Drogo::Guts::_dispatch_to_error_handler(
+                $r, \%params, $self, $class, $init_class, $method, $sub_call
+            ) unless $refused_ok;
+
+            $skip_action = 1;
+        }
+
+        if (!$skip_action && $method ne "error" && $method ne "bad_dispatch"
             && UNIVERSAL::can($class, "before_action")
             && !Drogo::Guts::_client_gone())
         {
@@ -781,6 +924,208 @@ func init_dispatcher(scalar $r, hash %params) scalar {
     $r->cleanup();
 
     return $r->server_return(Drogo::Guts::OK());
+}
+
+# --- sessions (session => 1) -------------------------------------------
+
+# $self->session - this browser's session (Drogo::Session): data kept on
+# the server between its requests.
+func session(scalar $self = undef) scalar {
+    unless (defined($request_data{"session"})) {
+        my scalar $cfg = $options{"session"};
+        die("sessions are not switched on: use Drogo::Dispatch (session => 1)\n") unless $cfg;
+
+        my str $name = Drogo::Guts::_session_cookie_name();
+        my hash %cookies = Drogo::Guts::cookie(undef)->read();
+        my scalar $sent = exists($cookies{$name}) ? $cookies{$name}->value() : undef;
+
+        $request_data{"session"} = Drogo::Session::start($cfg, $sent);
+    }
+    return $request_data{"session"};
+}
+
+func _session_cookie_name() str {
+    my scalar $cfg = $options{"session"};
+    return "" . $cfg->{"cookie"} if (ref($cfg) eq "HASH" && defined($cfg->{"cookie"}));
+    return "drogo_session";
+}
+
+# Save the session if the request used and changed it, and set or clear
+# its cookie. A store that fails is reported; the response still goes out.
+func _session_flush() void {
+    my scalar $session = $request_data{"session"};
+    return unless defined($session);
+
+    try {
+        $session->commit();
+    } catch ($e) {
+        Drogo::Guts::_warn("Drogo: the session was not saved: " . $e . "\n");
+    }
+
+    my str $action = $session->take_cookie_action();
+    return if $action eq "";
+
+    if ($request_data{"streaming"}) {
+        Drogo::Guts::_warn("Drogo: a session was started or ended after start_stream: "
+            . "its cookie could not be sent\n");
+        return;
+    }
+
+    my scalar $cfg = $options{"session"};
+    my int $secure = (ref($cfg) eq "HASH" && $cfg->{"secure"}) ? 1 : 0;
+
+    if ($action eq "set") {
+        Drogo::Guts::cookie(undef)->set(
+            "-name"     => Drogo::Guts::_session_cookie_name(),
+            "-value"    => $session->id(),
+            "-path"     => "/",
+            "-expires"  => "+" . $session->ttl() . "s",
+            "-httponly" => 1,
+            "-samesite" => "Lax",
+            "-secure"   => $secure
+        );
+    } else {
+        Drogo::Guts::cookie(undef)->set(
+            "-name"     => Drogo::Guts::_session_cookie_name(),
+            "-value"    => "",
+            "-path"     => "/",
+            "-expires"  => "-1d",
+            "-httponly" => 1,
+            "-samesite" => "Lax",
+            "-secure"   => $secure
+        );
+    }
+}
+
+# --- form tokens (csrf => 1) -------------------------------------------
+#
+# Another site can make a visitor's browser send a form to this one, and
+# the browser adds this site's cookies. What the other site cannot do is
+# read them. So every form carries the value of a cookie only this site
+# can read (drogo_csrf), and a request that changes something is refused
+# unless the two agree.
+
+# $self->csrf_token - this browser's token (32 hex digits). Makes one and
+# sends its cookie when the browser has none.
+func csrf_token(scalar $self = undef) str {
+    return "" . $request_data{"csrf_token"} if defined($request_data{"csrf_token"});
+
+    my str $token = Drogo::Guts::_csrf_cookie();
+    if ($token eq "") {
+        $token = core::random_bytes_hex(16);
+        Drogo::Guts::cookie(undef)->set(
+            "-name"     => "drogo_csrf",
+            "-value"    => $token,
+            "-path"     => "/",
+            "-httponly" => 1,
+            "-samesite" => "Lax"
+        );
+    }
+
+    $request_data{"csrf_token"} = $token;
+    return $token;
+}
+
+# $self->csrf_field - the hidden input to put inside every POST form.
+func csrf_field(scalar $self = undef) str {
+    return "<input type=\"hidden\" name=\"_csrf\" value=\"" . Drogo::Guts::csrf_token() . "\">";
+}
+
+# The token the browser sent as a cookie, or "".
+func _csrf_cookie() str {
+    my hash %cookies = Drogo::Guts::cookie(undef)->read();
+    return "" unless exists($cookies{"drogo_csrf"});
+
+    my str $value = "" . $cookies{"drogo_csrf"}->value();
+    return "" unless $value =~ /^[0-9a-f]{32}$/;
+    return $value;
+}
+
+# True when the request may go on: it changes nothing (GET, HEAD,
+# OPTIONS), its path is under a csrf_exempt prefix, or it carries the
+# token, as the form field _csrf or the header X-CSRF-Token.
+func csrf_ok(scalar $self = undef) int {
+    my str $verb = uc("" . Drogo::Guts::request_method());
+    return 1 if ($verb eq "GET" || $verb eq "HEAD" || $verb eq "OPTIONS");
+
+    my scalar $exempt = $options{"csrf_exempt"};
+    if (ref($exempt) eq "ARRAY") {
+        my str $path = "" . Drogo::Guts::uri();
+        $path =~ s/^\/+//;
+        foreach my scalar $e (@{$exempt}) {
+            my str $prefix = "" . $e;
+            $prefix =~ s/^\/+//;
+            $prefix =~ s/\/+$//;
+            next if $prefix eq "";
+            return 1 if ($path eq $prefix || index($path, $prefix . "/") == 0);
+        }
+    }
+
+    my str $expected = Drogo::Guts::_csrf_cookie();
+    return 0 if $expected eq "";
+
+    my scalar $sent = Drogo::Guts::header_in(undef, "X-CSRF-Token");
+    unless (defined($sent) && length("" . $sent)) {
+        my array @fields = Drogo::Guts::param(undef, "_csrf");
+        $sent = scalar(@fields) ? $fields[0] : undef;
+    }
+    return 0 unless defined($sent);
+
+    # compared without stopping at the first difference
+    my str $got = "" . $sent;
+    return 0 unless length($got) == length($expected);
+    my int $diff = 0;
+    my int $i = 0;
+    while ($i < length($expected)) {
+        $diff = $diff | (ord(substr($got, $i, 1)) ^ ord(substr($expected, $i, 1)));
+        $i = $i + 1;
+    }
+    return $diff == 0 ? 1 : 0;
+}
+
+# --- small things every page needs --------------------------------------
+
+# $self->escape_html($text) - text made safe to put into HTML, also inside
+# a quoted attribute.
+func escape_html(scalar $self, scalar $text = undef) str {
+    my str $s = defined($text) ? "" . $text : "";
+    $s =~ s/&/&amp;/g;
+    $s =~ s/</&lt;/g;
+    $s =~ s/>/&gt;/g;
+    $s =~ s/"/&quot;/g;
+    $s =~ s/'/&#39;/g;
+    return $s;
+}
+
+# $self->is_post / is_get - the request method.
+func is_post(scalar $self = undef) int {
+    return uc("" . Drogo::Guts::request_method()) eq "POST" ? 1 : 0;
+}
+
+func is_get(scalar $self = undef) int {
+    my str $verb = uc("" . Drogo::Guts::request_method());
+    return ($verb eq "GET" || $verb eq "HEAD") ? 1 : 0;
+}
+
+# $self->field("name") - a form field or query parameter as one trimmed
+# string: its first value when it was sent several times, "" when not sent.
+func field(scalar $self, scalar $name) str {
+    my array @values = Drogo::Guts::param(undef, $name);
+    return "" unless (scalar(@values) && defined($values[0]));
+
+    my str $text = "" . $values[0];
+    $text =~ s/^\s+//;
+    $text =~ s/\s+$//;
+    return $text;
+}
+
+# $self->redirect($url [, $status]) - answer with a redirect and end the
+# action. 303 by default: the browser fetches $url with GET, which is
+# what is wanted after a form was handled.
+func redirect(scalar $self, scalar $url, scalar $status = undef) void {
+    Drogo::Guts::status(undef, defined($status) ? int($status) : 303);
+    Drogo::Guts::location(undef, $url);
+    Drogo::Guts::detach();
 }
 
 # $self->detach - stop processing the action now; what was printed so far
@@ -837,6 +1182,7 @@ func format_error(scalar $error) void {
     }
 
     $die_error   = $error;
+    $die_trace   = "" . (core::exception_trace() // "");
     @error_stack = ();
 
     Drogo::Guts::_warn("" . $error);
@@ -846,6 +1192,7 @@ func format_error(scalar $error) void {
 func record_uncaught(scalar $error) void {
     return if (defined($die_error) && ("" . $die_error) eq ("" . $error));
     $die_error   = $error;
+    $die_trace   = "" . (core::exception_trace() // "");
     @error_stack = ();
 }
 
@@ -854,6 +1201,12 @@ func record_uncaught(scalar $error) void {
 # the stack has unwound, so the list is empty.
 func error_stack(scalar $self = undef) {
     return @error_stack;
+}
+
+# $self->error_trace - where the exception that aborted the action was
+# thrown: the Strada call stack at the throw, as text.
+func error_trace(scalar $self = undef) str {
+    return $die_trace;
 }
 
 # $self->get_error - the exception that aborted the action.

@@ -1,0 +1,133 @@
+package Drogo::Session::DBI;
+version "0.27.0";
+
+# Drogo::Session::DBI - sessions as rows of a database table, through
+# Strada's DBI (SQLite, MySQL, PostgreSQL). Drogo itself does not load
+# this module, so an application that keeps sessions elsewhere needs no
+# database library: `use Drogo::Session::DBI;` where the store is made.
+#
+#   use Drogo::Dispatch (session => { store => \&My::App::session_store });
+#
+#   func session_store() scalar {
+#       return Drogo::Session::DBI->new(
+#           connect => func () { return DBI::connect($dsn, $user, $pass); });
+#   }
+#
+#   connect  a function that returns a database handle. It is called once
+#            in each process, the first time a session is read or written
+#            there: a handle opened before a server forks its workers
+#            cannot be shared by them. It can return the handle the
+#            application already uses for its own tables, and the
+#            sessions are then in the same database.
+#   dbh      a handle, for a program that is one process. One of connect
+#            and dbh is needed.
+#   table    the table's name (default drogo_sessions)
+#   create   0: do not create the table (default: created when missing)
+#
+# The table:
+#   id      VARCHAR(64) PRIMARY KEY   the cookie's value
+#   data    TEXT                      the session's data, as JSON
+#   expires BIGINT                    epoch seconds
+#   owner   VARCHAR(255)              what $session->owner(NAME) was given
+#
+# `owner` is a plain column, so the application's own queries can use it:
+#   SELECT u.email FROM drogo_sessions s JOIN users u ON u.name = s.owner
+#   DELETE FROM drogo_sessions WHERE owner = ?     (remove_owned does this)
+# Anything else the application wants to find sessions by belongs in its
+# own tables, keyed by the owner; `data` is not meant to be searched.
+
+use DBI;
+use JSON;
+
+func new(scalar $class, hash %p) scalar {
+    my str $table = "" . ($p{"table"} // "drogo_sessions");
+    die("Drogo::Session::DBI: not a table name: " . $table . "\n") unless $table =~ /^[A-Za-z_][A-Za-z0-9_]*$/;
+    die("Drogo::Session::DBI: give connect => FUNCTION or dbh => HANDLE\n")
+        unless (defined($p{"connect"}) || defined($p{"dbh"}));
+
+    return bless({
+        "connect" => $p{"connect"},
+        "dbh"     => $p{"dbh"},
+        "table"   => $table,
+        "create"  => (defined($p{"create"}) ? int($p{"create"}) : 1),
+        "pid"     => -1
+    }, "Drogo::Session::DBI");
+}
+
+# This process's handle, with the table in place.
+func dbh(scalar $self) scalar {
+    my int $pid = core::getpid();
+    return $self->{"dbh"} if ($self->{"pid"} == $pid && defined($self->{"dbh"}));
+
+    if (defined($self->{"connect"})) {
+        my scalar $make = $self->{"connect"};
+        $self->{"dbh"} = $make->();
+    }
+    die("Drogo::Session::DBI: no database handle\n") unless defined($self->{"dbh"});
+
+    if ($self->{"create"}) {
+        DBI::do_sql($self->{"dbh"}, "CREATE TABLE IF NOT EXISTS " . $self->{"table"}
+            . " (id VARCHAR(64) PRIMARY KEY, data TEXT NOT NULL, expires BIGINT NOT NULL,"
+            . " owner VARCHAR(255) NOT NULL)");
+    }
+
+    $self->{"pid"} = $pid;
+    return $self->{"dbh"};
+}
+
+func load(scalar $self, str $id) scalar {
+    my scalar $row = DBI::selectrow_hashref($self->dbh(),
+        "SELECT data, expires, owner FROM " . $self->{"table"} . " WHERE id = ? AND expires >= ?",
+        [$id, core::time()]);
+    return undef unless defined($row);
+
+    my scalar $data = undef;
+    try {
+        $data = JSON::decode("" . $row->{"data"});
+    } catch ($e) {
+        return undef;
+    }
+    return undef unless ref($data) eq "HASH";
+    return [$data, int($row->{"expires"}), "" . $row->{"owner"}];
+}
+
+# The row is changed where it exists and added where it does not, so a
+# request that reads the session at the same moment always finds it.
+func save(scalar $self, str $id, scalar $data, int $expires, str $owner) void {
+    my scalar $conn = $self->dbh();
+    my str $json = JSON::encode($data);
+
+    my int $changed = DBI::exec($conn,
+        "UPDATE " . $self->{"table"} . " SET data = ?, expires = ?, owner = ? WHERE id = ?",
+        [$json, $expires, $owner, $id]);
+    return if $changed > 0;
+
+    # no such row (or a database that reports no change for equal values,
+    # where the insert is then refused and nothing is lost)
+    try {
+        DBI::exec($conn,
+            "INSERT INTO " . $self->{"table"} . " (id, data, expires, owner) VALUES (?, ?, ?, ?)",
+            [$id, $json, $expires, $owner]);
+    } catch ($e) {
+        return;
+    }
+}
+
+func remove(scalar $self, str $id) void {
+    DBI::exec($self->dbh(), "DELETE FROM " . $self->{"table"} . " WHERE id = ?", [$id]);
+}
+
+func sweep(scalar $self) void {
+    DBI::exec($self->dbh(), "DELETE FROM " . $self->{"table"} . " WHERE expires < ?", [core::time()]);
+}
+
+func remove_owned(scalar $self, str $owner) int {
+    my int $n = DBI::exec($self->dbh(), "DELETE FROM " . $self->{"table"} . " WHERE owner = ?", [$owner]);
+    return $n > 0 ? $n : 0;
+}
+
+func count_owned(scalar $self, str $owner) int {
+    return int(DBI::selectcol($self->dbh(),
+        "SELECT COUNT(*) FROM " . $self->{"table"} . " WHERE owner = ? AND expires >= ?",
+        [$owner, core::time()]));
+}

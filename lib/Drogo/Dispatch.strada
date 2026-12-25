@@ -31,6 +31,19 @@ version "0.27.0";
 #       Drogo::Static.
 #   root - the directory relative `static` directories are in (default:
 #       the directory the server was started in).
+#   static_max_age - seconds a browser may keep a static file without
+#       asking again (Cache-Control). Default: it asks each time.
+#   csrf - refuse POST, PUT, PATCH and DELETE requests that do not carry
+#       this browser's form token ($self->r()->csrf_field() in each form,
+#       or the header X-CSRF-Token). See Drogo::Guts.
+#   csrf_exempt - [ "path prefix", ... ] not checked (an API that other
+#       programs call, with their own credentials).
+#   session - 1, or { store => ..., ttl => ..., cookie => ..., secure => ... }:
+#       $self->r()->session() is this browser's data, kept on the server
+#       (Drogo::Session; stores for files, a database and memory).
+#   debug - development mode: exceptions and missing pages are answered
+#       with pages that explain them (Drogo::Debug). Not for a server
+#       that strangers can reach.
 #
 # setup makes the class a Drogo::Dispatcher (keeping its other parents),
 # which gives it handler(), r(), request(), response(), server().
@@ -92,6 +105,19 @@ func local_dispatch(scalar $server, hash %params) scalar {
     unless (ref($self)) {
         $self = Drogo::Server::Test::new("Drogo::Server::Test", %params);
     }
+
+    # what the request lifecycle and the r() methods need of the class's
+    # parameters
+    Drogo::Guts::set_options(undef, {
+        "class"          => $class,
+        "csrf"           => $params{"csrf"},
+        "csrf_exempt"    => $params{"csrf_exempt"},
+        "debug"          => $params{"debug"},
+        "session"        => $params{"session"},
+        "mapping"        => $params{"mapping"},
+        "static"         => $params{"static"},
+        "static_max_age" => $params{"static_max_age"}
+    });
 
     my scalar $uri = defined($params{"uri"}) ? $params{"uri"} : $self->uri();
     my str $path = defined($uri) ? "" . $uri : "";

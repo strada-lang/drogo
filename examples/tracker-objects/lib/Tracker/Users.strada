@@ -1,11 +1,12 @@
 package Tracker::Users;
 
-# Accounts and sign-in sessions, in an SQLite database.
+# Accounts, in an SQLite database, and the store that keeps Drogo's
+# sessions in the same database.
 #
-#   users     name (key), pass (crypt(3) hash, never the password), role
-#             ("admin" or "user"), created
-#   sessions  token (key, 48 random hex digits: what the cookie holds),
-#             user, expires
+#   users           name (key), pass (crypt(3) hash, never the password),
+#                   role ("admin" or "user"), created
+#   drogo_sessions  Drogo::Session::DBI's table: id (what the cookie
+#                   holds), data, expires, owner (the account's name)
 #
 # The file is $TRACKER_USERS, or the data file's name with ".users.db"
 # (var/sandbox.users.db). A missing or empty database gets the sample
@@ -16,13 +17,23 @@ package Tracker::Users;
 
 use DBI;
 use crypt;
+use Drogo::Session::DBI;
 use Tracker::Store;
 
 our str $file = "";
 our scalar $dbh = undef;
 our int $dbh_pid = 0;
 
-const int SESSION_SECONDS = 604800;      # a week
+our scalar $store = undef;
+
+# Where Drogo keeps the sessions: a table of this database, reached
+# through whatever connection this process has.
+func sessions() scalar {
+    unless (defined($store)) {
+        $store = Drogo::Session::DBI->new("connect" => func () { return Tracker::Users::db(); });
+    }
+    return $store;
+}
 
 func path() str {
     if ($file eq "") {
@@ -57,8 +68,6 @@ func db() scalar {
     DBI::do_sql($conn, "PRAGMA busy_timeout = 5000");
     DBI::do_sql($conn, "CREATE TABLE IF NOT EXISTS users ("
         . "name TEXT PRIMARY KEY, pass TEXT NOT NULL, role TEXT NOT NULL, created INTEGER NOT NULL)");
-    DBI::do_sql($conn, "CREATE TABLE IF NOT EXISTS sessions ("
-        . "token TEXT PRIMARY KEY, user TEXT NOT NULL, expires INTEGER NOT NULL)");
 
     $dbh     = $conn;
     $dbh_pid = $pid;
@@ -77,8 +86,8 @@ func seed() void {
 
 # Empty both tables and put the sample accounts back.
 func reset() void {
-    my scalar $conn = Tracker::Users::db();
-    DBI::do_sql($conn, "DELETE FROM sessions");
+    my scalar $conn = Tracker::Users::sessions()->dbh();
+    DBI::do_sql($conn, "DELETE FROM drogo_sessions");
     DBI::do_sql($conn, "DELETE FROM users");
     Tracker::Users::seed();
 }
@@ -137,7 +146,7 @@ func set_password(str $name, str $password) int {
     my scalar $conn = Tracker::Users::db();
     my int $changed = DBI::exec($conn, "UPDATE users SET pass = ? WHERE name = ?",
         [crypt::hash_password($password), $name]);
-    DBI::exec($conn, "DELETE FROM sessions WHERE user = ?", [$name]) if $changed;
+    Tracker::Users::sessions()->remove_owned($name) if $changed;
     return $changed;
 }
 
@@ -167,41 +176,7 @@ func remove(str $name) str {
         if ($user->{"role"} eq "admin" && Tracker::Users::admins() <= 1);
 
     my scalar $conn = Tracker::Users::db();
-    DBI::exec($conn, "DELETE FROM sessions WHERE user = ?", [$name]);
+    Tracker::Users::sessions()->remove_owned($name);
     DBI::exec($conn, "DELETE FROM users WHERE name = ?", [$name]);
     return "";
-}
-
-# ------------------------------------------------------------- sessions
-
-# A new session for $name: the token for the cookie.
-func start_session(str $name) str {
-    my scalar $conn = Tracker::Users::db();
-    my int $now = core::time();
-
-    DBI::exec($conn, "DELETE FROM sessions WHERE expires < ?", [$now]);
-
-    my str $token = core::random_bytes_hex(24);
-    DBI::exec($conn, "INSERT INTO sessions (token, user, expires) VALUES (?, ?, ?)",
-        [$token, $name, $now + SESSION_SECONDS]);
-    return $token;
-}
-
-# The account a cookie's token belongs to, or undef (unknown, expired,
-# or the account is gone).
-func session_user(str $token) scalar {
-    return undef unless $token =~ /^[0-9a-f]{48}$/;
-
-    return DBI::selectrow_hashref(Tracker::Users::db(),
-        "SELECT u.name AS name, u.role AS role FROM sessions s JOIN users u ON u.name = s.user "
-        . "WHERE s.token = ? AND s.expires >= ?", [$token, core::time()]);
-}
-
-func end_session(str $token) void {
-    DBI::exec(Tracker::Users::db(), "DELETE FROM sessions WHERE token = ?", [$token]);
-}
-
-func session_count(str $name) int {
-    return int(DBI::selectcol(Tracker::Users::db(),
-        "SELECT COUNT(*) FROM sessions WHERE user = ? AND expires >= ?", [$name, core::time()]));
 }

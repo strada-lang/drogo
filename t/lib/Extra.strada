@@ -1,0 +1,62 @@
+package Extra;
+
+# For t/extras.strada. Its parameters are set at run time
+# (Drogo::Dispatch::setup), so one class is tested with and without csrf
+# and debug.
+
+use Drogo;
+use Drogo::Dispatch;
+use Extra::sub;
+
+our array @calls = ();
+
+func init(scalar $self) { push(@calls, "init"); }
+
+func error(scalar $self) {
+    $self->r()->status(500);
+    $self->r()->print("app error: " . $self->r()->get_error());
+}
+
+func home(scalar $self) :Index {
+    $self->r()->print("<form>" . $self->r()->csrf_field() . "</form>");
+}
+
+func save(scalar $self) :Action {
+    push(@calls, "save");
+    $self->r()->print("saved " . $self->r()->field("what"));
+}
+
+func helpers(scalar $self) :Action {
+    $self->r()->print(join("|",
+        $self->r()->escape_html("<a href=\"x\">Tom & 'Jerry'</a>"),
+        $self->r()->is_post(), $self->r()->is_get(),
+        "[" . $self->r()->field("pad") . "]", "[" . $self->r()->field("many") . "]",
+        "[" . $self->r()->field("absent") . "]"));
+}
+
+func go(scalar $self) :Action {
+    $self->r()->print("before");
+    $self->r()->redirect("/there");
+    $self->r()->print("after");
+}
+
+func moved(scalar $self) :Action {
+    $self->r()->redirect("/new", 301);
+}
+
+func boom(scalar $self) :Action {
+    Extra::thrower();
+}
+
+func thrower() void {
+    die("kaboom in <b>extra</b>\n");
+}
+
+# r without parentheses
+func cap(scalar $self) :ActionRegex('^cap-(\w+)-(\d+)$') {
+    my array @m = $self->r->matches();
+    $self->r->print(join(",", @m));
+}
+
+func everything(scalar $self) :ActionMatch { $self->r()->print("m"); }
+func exact(scalar $self) :Path('reports/daily') { $self->r()->print("p"); }

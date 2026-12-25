@@ -60,28 +60,24 @@ func main() int {
     Test::is(join(",", @Guarded::calls), "init,before:Guarded::vault::gold,error",
         "error handler replaces the action");
 
-    # a path with no page, in a class without bad_dispatch: one warning
-    # that says what was looked for
+    # a path with no page, in a class without bad_dispatch: Drogo's own
+    # plain 404, and no warning
     @warnings = ();
     $r = Guarded->handler("uri" => "/vault/silver", "args" => "key=open");
-    Test::is_num($r->{"status"}, 500, "no page and no bad_dispatch: 500");
-    Test::is_num(scalar(@warnings), 1, "one warning");
-    my str $w = scalar(@warnings) ? $warnings[0] : "";
-    Test::like($w, "'Guarded::bad_dispatch' does not exist", "names the missing handler");
-    Test::like($w, "request for /vault/silver", "names the request");
-    Test::like($w, "Guarded has no bad_dispatch method", "says what the handler is for");
-    Test::like($w, "Guarded::vault has no function silver", "says what was looked for");
+    Test::is_num($r->{"status"}, 404, "no page and no bad_dispatch: 404");
+    Test::is($r->{"output"}, "Not Found\n", "the default answer");
+    Test::is_num(scalar(@warnings), 0, "no warning");
+    Test::like(Drogo::Guts::dispatch_error(), "nothing dispatches /vault/silver", "dispatch_error names the request");
+    Test::like(Drogo::Guts::dispatch_error(), "Guarded::vault has no function silver", "says what was looked for");
 
     # a function without a dispatch attribute
-    @warnings = ();
     $r = Guarded->handler("uri" => "/plain");
-    Test::like(scalar(@warnings) ? $warnings[0] : "",
+    Test::like(Drogo::Guts::dispatch_error(),
         "Guarded::plain exists but has no dispatch attribute", "function without an attribute is named");
 
     # a class that is not in the program
-    @warnings = ();
     $r = Guarded->handler("uri" => "/nowhere/page");
-    Test::like(scalar(@warnings) ? $warnings[0] : "",
+    Test::like(Drogo::Guts::dispatch_error(),
         "Guarded::nowhere is not a dispatch class", "missing class is named");
 
     # an index that does not exist

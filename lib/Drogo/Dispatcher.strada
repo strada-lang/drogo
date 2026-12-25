@@ -270,14 +270,31 @@ func handler(scalar $self, hash %custom_params) scalar {
         "mapping"       => $params->{"mapping"},
         "static"        => $params->{"static"},
         "root"          => $params->{"root"},
+        "static_max_age" => $params->{"static_max_age"},
+        "csrf"          => $params->{"csrf"},
+        "csrf_exempt"   => $params->{"csrf_exempt"},
+        "debug"         => $params->{"debug"},
+        "session"       => $params->{"session"},
         %custom_params
     );
+}
+
+# What answers a path that has no page, unless the application has its
+# own bad_dispatch: a plain 404.
+func bad_dispatch(scalar $self) {
+    Drogo::Guts::status(undef, 404);
+    Drogo::Guts::header(undef, "text/plain; charset=utf-8");
+    Drogo::Guts::print(undef, "Not Found\n");
 }
 
 # What a path under a `static` prefix dispatches to: every dispatch class
 # inherits it. The file was found by Drogo::Static::lookup.
 func drogo_static_file(scalar $self) {
     my array @found = Drogo::Guts::matches();
+
+    my scalar $max_age = Drogo::Guts::option(undef, "static_max_age");
+    Drogo::Guts::header_set(undef, "Cache-Control", "public, max-age=" . int($max_age))
+        if (defined($max_age) && "" . $max_age =~ /^\d+$/);
 
     unless (scalar(@found) && Drogo::Guts::send_file(undef, $found[0])) {
         Drogo::Guts::status(undef, 404);

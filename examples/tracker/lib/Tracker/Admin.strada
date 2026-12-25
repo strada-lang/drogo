@@ -45,7 +45,7 @@ func home(scalar $self) :Index {
         "<p>" . scalar(@{ $db->{"issues"} }) . " issues, " . $comments . " comments, next id "
         . $db->{"next_id"} . ". Data file: <code>" . $self->h(Tracker::Store::path()) . "</code></p>"
         . "<table><tr><th>Author</th><th>Issues</th></tr>" . $authors . "</table>"
-        . "<form method=\"post\" action=\"/admin/reset\"><p><button>Put the sample data back</button></p></form>"
+        . "<form method=\"post\" action=\"/admin/reset\">" . $self->r()->csrf_field() . "<p><button>Put the sample data back</button></p></form>"
         . "<p><a href=\"/admin/users/\">Accounts</a> (" . Tracker::Users::count() . "): "
         . "<code>" . $self->h(Tracker::Users::path()) . "</code></p>"
         . "<p><a href=\"/admin/boom\">Raise an error</a> to see the error page.</p>");

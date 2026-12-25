@@ -118,6 +118,11 @@ func attrs(str $pack, ...@pairs) void {
     }
 }
 
+# The packages that have dispatch flags.
+func packages() array {
+    return keys(%dispatch_flags);
+}
+
 # get(PACKAGE, SUB) - the stored flag, as attributes::get(\&sub) reports
 # it: a one-element list, or the empty list for a plain sub.
 func get(str $pack, str $name) {

@@ -1,0 +1,13 @@
+package Extra::sub;
+
+use Extra;
+extends Extra;
+
+func home(scalar $self) :Index { $self->r()->print("sub"); }
+func item(scalar $self) :Action { $self->r()->print("item"); }
+
+# its own answer to a refused form
+func csrf_failed(scalar $self) {
+    $self->r()->status(419);
+    $self->r()->print("expired");
+}

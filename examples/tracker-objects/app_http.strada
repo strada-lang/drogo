@@ -1,6 +1,7 @@
 # The tracker on Strada's own HTTP::Server: one process, no Cannoli needed.
 #
 #   ./build/tracker_http [PORT]      serve (default port 8091)
+#   ./build/tracker_http --routes    list every path and what answers it
 #   ./build/tracker_http --seed      write the sample data and accounts and leave
 
 use HTTP::Server;
@@ -9,6 +10,11 @@ use Drogo::Server::HTTPServer;
 use Tracker;
 
 func main(int $argc, array @argv) int {
+    if ($argc > 1 && $argv[1] eq "--routes") {
+        print(Drogo::routes_text("Tracker"));
+        return 0;
+    }
+
     if ($argc > 1 && $argv[1] eq "--seed") {
         Tracker::Store::reset();
         Tracker::Users::reset();

@@ -148,8 +148,116 @@ or :Path function matched 'silver' to Guarded::vault, 'vault/silver' to Guarded
 It names the three usual mistakes: a function that exists but has no
 dispatch attribute, a class no module of the program defines (a missing
 `use` line), and a class that is not below one with `use Drogo::Dispatch;`.
-A class without `bad_dispatch` answers 500, and the warning on standard
-error carries the same text with the request path.
+A class without `bad_dispatch` gets Drogo's own: a plain `404 Not Found`.
+(Perl's Drogo answers 500 there.)
+
+### Sessions
+
+```strada
+use Drogo::Dispatch (session => 1);
+
+my scalar $s = $self->r()->session();
+$s->set("cart", ["pen", "ink"]);       # the browser gets its cookie now
+my scalar $cart = $s->get("cart");     # on a later request
+$s->remove("cart");
+$s->regenerate();   $s->owner("ada");  # at sign-in: new id, and whose it is
+$s->destroy();                         # sign out
+```
+
+The browser holds only an id (cookie `drogo_session`: 48 random hex
+digits, HttpOnly, SameSite=Lax); the data is on the server. A browser
+gets an id the first time something is set, so a visitor who only reads
+has no session. What was set is saved once, when the response is sent,
+also when the action threw. A session lives `ttl` seconds (a week) after
+its last save and is renewed when it is used past half of that. Values
+are what JSON holds: strings, numbers, arrays, hashes.
+
+`session => { store => ..., ttl => SECONDS, cookie => "name", secure => 1 }`
+sets it up. `store` is a store object, or a function that returns one
+(called once in each process):
+
+| Store | Where the data is |
+|---|---|
+| `Drogo::Session::File->new(dir => "var/sessions")` | one file a session. The default (`$TMPDIR/drogo-sessions-UID`); works under every server |
+| `Drogo::Session::DBI->new(connect => FUNCTION)` | a table of a database, through Strada's DBI |
+| `Drogo::Session::Custom->new(load => ..., save => ..., remove => ...)` | whatever your three functions talk to (Redis, memcached, another library) |
+| `Drogo::Session::Memory->new()` | a hash of the process: tests, and a one-process server |
+
+**With a database.** `connect` is a function that returns a DBI handle;
+it is called once in each server process, the first time a session is
+read or written there (a handle opened before the server forks its
+workers cannot be shared). It can return the handle the application uses
+for its own tables, and the sessions are then in the same database:
+
+```strada
+use Drogo::Session::DBI;
+
+func session_store() scalar {
+    return Drogo::Session::DBI->new(connect => func () { return My::Db::handle(); });
+}
+
+use Drogo::Dispatch (session => { store => \&session_store });
+```
+
+The table (`drogo_sessions`, or `table => "name"`; made when missing
+unless `create => 0`) is `id` (the cookie's value, the key), `data` (the
+session's data as JSON text), `expires` (epoch seconds) and `owner`. The
+owner is what `$s->owner("ada")` was given: a plain column, so that your
+own SQL can use it (`JOIN users u ON u.name = s.owner`), and so that
+`$s->store()->count_owned("ada")` and `remove_owned("ada")` (end all of
+a person's sessions, say when the password changes) are one statement.
+The SQL is `SELECT`, `UPDATE`, `INSERT`, `DELETE` and `CREATE TABLE IF
+NOT EXISTS` with `VARCHAR`, `TEXT` and `BIGINT` columns and `?`
+placeholders, nothing that belongs to one database; it is tested on
+SQLite. Drogo itself does not load this module, so an application without
+a database needs no database library.
+
+**Any other backend** is `Drogo::Session::Custom` with three functions,
+or a class of your own with the methods `load`, `save`, `remove`,
+`sweep`, `remove_owned`, `count_owned` (`lib/Drogo/Session.strada` lists
+what each gets and returns).
+
+### Form tokens
+
+```strada
+use Drogo::Dispatch (csrf => 1);
+
+$self->r()->print("<form method=\"post\" action=\"/save\">" . $self->r()->csrf_field() . ...);
+```
+
+Another site can make a visitor's browser send a form here, cookies
+included. With `csrf => 1` a POST, PUT, PATCH or DELETE is answered 403,
+before `before_action` and the action, unless it carries this browser's
+token: the form field `_csrf` that `csrf_field()` writes, or the header
+`X-CSRF-Token` with `csrf_token()`. The token is a cookie only this site
+can read (`drogo_csrf`), so it needs no session. `csrf_exempt =>
+["api/hooks"]` lists path prefixes that are not checked; a class's own
+`csrf_failed` method replaces the 403 page.
+
+### Helpers
+
+On `$self->r()`: `escape_html($text)`, `field("name")` (one trimmed
+value, `""` when it was not sent), `is_post()`, `is_get()`,
+`redirect($url [, $status])` (303, and the action ends there).
+
+### Routes and development mode
+
+`Drogo::routes_text("Shop")` is every path of the application and what
+answers it, one a line (`Drogo::routes` gives the list):
+
+```
+/                      Shop::home          Index
+/cart/add              Shop::cart::add     Action
+/orders/ ~ ^(\d+)$     Shop::orders::show  ActionRegex
+/assets/...            public              files
+```
+
+`use Drogo::Dispatch (debug => 1)` is for development: an exception is
+answered with a page that shows it, where it was thrown and the request
+(in place of the `error` handler), and a path with no page with what the
+dispatcher looked for and the routes (in place of `bad_dispatch`). Both
+name internals: not for a server strangers can reach.
+`$self->r()->error_trace()` is the call stack at the throw, in any mode.
 
 ### Added
 
@@ -157,9 +265,15 @@ Not in Perl's Drogo; each is described in its own section below or above.
 
 - `before_action`: a hook before every action of a class and the classes
   below it, with `action_name()` and `action_class()`.
-- `dispatch_error()`: why a path has no page.
+- `dispatch_error()`: why a path has no page; a plain 404 when the class
+  has no `bad_dispatch`.
+- `session => ...`: sessions, kept in files, a database or your own
+  backend.
+- `csrf => 1`: form tokens.
+- `escape_html`, `field`, `is_post`, `is_get`, `redirect`.
+- `Drogo::routes_text`, `debug => 1`, `error_trace()`.
 - `static => { prefix => directory }` and `send_file(PATH)`: files of the
-  project's directories.
+  project's directories, with `ETag`, byte ranges and `static_max_age`.
 - `start_stream([TYPE])`: a response sent as it is produced.
 - `set_warn_handler`: Drogo's warnings handed to a function.
 - `drogo.mk`: the build of an application from module objects.
@@ -196,8 +310,15 @@ directory the server was started in. A request for a directory gets its
 `index.html`.
 
 - The content type comes from the file name (`Drogo::Static::set_type`
-  adds one). The response carries `Last-Modified`, and a request whose
-  `If-Modified-Since` equals it is answered 304.
+  adds one).
+- The response carries `Last-Modified` and an `ETag`; a request whose
+  `If-None-Match` names the tag (or, without it, whose
+  `If-Modified-Since` equals the date) is answered 304.
+  `static_max_age => SECONDS` on the same line adds `Cache-Control:
+  public, max-age=SECONDS`, so a browser does not ask at all for that
+  long.
+- `Range: bytes=A-B` (one range) is answered 206 with that part, 416 when
+  it lies outside the file: downloads resume and players seek.
 - Refused, as a 404 through `bad_dispatch`: a path component that is
   `..`, `.` or starts with a dot (`.git`, `.env`), one with a backslash,
   anything that lies outside the directory once symbolic links are
@@ -311,6 +432,9 @@ lib/Drogo/Dispatch.strada             import / setup (use Drogo::Dispatch), loca
 lib/Drogo/Guts.strada                 request lifecycle and the r() methods
 lib/Drogo/{Request,Response,RequestResponse,Cookie}.strada
 lib/Drogo/Static.strada               files of the project's directories (static => ...), content types
+lib/Drogo/Session.strada              sessions; Session/{File,DBI,Custom,Memory}.strada are the stores
+lib/Drogo/Routes.strada               the list of routes
+lib/Drogo/Debug.strada                the pages of development mode
 lib/Drogo/Server.strada               base class for server modules
 lib/Drogo/Server/{Test,Cannoli,HTTPServer}.strada
 t/*.strada, t/lib/                    Drogo's own tests and test apps, ported
@@ -325,12 +449,13 @@ examples/tracker-objects/             the same application, its own copy, built 
 ## Tests
 
 ```
-make test          # 189 unit tests: dispatch, attributes, mapping, hooks, before_action, static, params, cookies, stream, client_gone
+make test          # 431 unit tests: dispatch, attributes, mapping, hooks, before_action, static, extras, sessions, params, cookies, stream, client_gone
 make integration   # 57 checks with curl against Cannoli (.so) and HTTP::Server
 make example       # build/example_app.so, build/example_http
 ```
 
-`make integration` needs `curl` and Cannoli (`CANNOLI=/path/to/cannoli`,
+`t/sessions` tests the database store on SQLite, so `make test` needs a
+Strada built with SQLite support. `make integration` needs `curl` and Cannoli (`CANNOLI=/path/to/cannoli`,
 default `~/p/cannoli/cannoli`); without Cannoli that half is skipped.
 `t/dispatch`, `mapping`, `hooks`, `params`, `cookies`, `attributes` and
 `client_gone` are ports of the Perl distribution's tests of the same names

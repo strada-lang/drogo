@@ -1,0 +1,68 @@
+package Drogo::Session::Custom;
+version "0.27.0";
+
+# Drogo::Session::Custom - a session store made of your own functions,
+# for a backend Drogo has no store for (Redis, memcached, a key-value
+# service, another database library). Nothing here knows the backend.
+#
+#   Drogo::Session::Custom->new(
+#       load   => func (str $id) { ... return [$data, $expires, $owner]; },   # or undef
+#       save   => func (str $id, scalar $data, int $expires, str $owner) { ... },
+#       remove => func (str $id) { ... },
+#
+#       # optional
+#       sweep        => func () { ... },               # drop what has expired
+#       remove_owned => func (str $owner) { ... },     # returns how many
+#       count_owned  => func (str $owner) { ... }
+#   )
+#
+# $data is a hash of strings, numbers, arrays and hashes: store it in any
+# form that gives the same hash back (JSON::encode / JSON::decode do).
+# $expires is epoch seconds: a backend that expires keys itself can be
+# given core::time() as the reference and needs no sweep. Without
+# remove_owned and count_owned, "end all of a person's sessions" does
+# nothing and the count is 0.
+
+func new(scalar $class, hash %p) scalar {
+    foreach my str $need ("load", "save", "remove") {
+        die("Drogo::Session::Custom: no " . $need . " function given\n")
+            unless ref($p{$need}) eq "CODE";
+    }
+    return bless({
+        "load" => $p{"load"}, "save" => $p{"save"}, "remove" => $p{"remove"},
+        "sweep" => $p{"sweep"}, "remove_owned" => $p{"remove_owned"},
+        "count_owned" => $p{"count_owned"}
+    }, "Drogo::Session::Custom");
+}
+
+func load(scalar $self, str $id) scalar {
+    my scalar $f = $self->{"load"};
+    return $f->($id);
+}
+
+func save(scalar $self, str $id, scalar $data, int $expires, str $owner) void {
+    my scalar $f = $self->{"save"};
+    $f->($id, $data, $expires, $owner);
+}
+
+func remove(scalar $self, str $id) void {
+    my scalar $f = $self->{"remove"};
+    $f->($id);
+}
+
+func sweep(scalar $self) void {
+    my scalar $f = $self->{"sweep"};
+    $f->() if defined($f);
+}
+
+func remove_owned(scalar $self, str $owner) int {
+    my scalar $f = $self->{"remove_owned"};
+    return 0 unless defined($f);
+    return int($f->($owner));
+}
+
+func count_owned(scalar $self, str $owner) int {
+    my scalar $f = $self->{"count_owned"};
+    return 0 unless defined($f);
+    return int($f->($owner));
+}

@@ -27,18 +27,18 @@ func list(scalar $self, str $note, int $status) void {
         $rows = $rows . "<tr><td>" . $self->h($name) . ($name eq $self->user() ? " (you)" : "") . "</td>"
             . "<td>" . $self->h($u->{"role"}) . "</td>"
             . "<td class=\"note\">" . $self->stamp($u->{"created"}) . "</td>"
-            . "<td>" . Tracker::Users::session_count($name) . "</td><td class=\"actions\">"
-            . "<form method=\"post\" action=\"" . $base . "/role\"><input type=\"hidden\" name=\"role\" value=\""
+            . "<td>" . Tracker::Users::sessions()->count_owned($name) . "</td><td class=\"actions\">"
+            . "<form method=\"post\" action=\"" . $base . "/role\">" . $self->r()->csrf_field() . "<input type=\"hidden\" name=\"role\" value=\""
             . $other . "\"><button>Make " . $other . "</button></form> "
-            . "<form method=\"post\" action=\"" . $base . "/password\"><input type=\"password\" name=\"password\""
+            . "<form method=\"post\" action=\"" . $base . "/password\">" . $self->r()->csrf_field() . "<input type=\"password\" name=\"password\""
             . " placeholder=\"new password\"><button>Set</button></form> "
-            . "<form method=\"post\" action=\"" . $base . "/delete\"><button>Delete</button></form>"
+            . "<form method=\"post\" action=\"" . $base . "/delete\">" . $self->r()->csrf_field() . "<button>Delete</button></form>"
             . "</td></tr>\n";
     }
 
     $self->page("Accounts", $note
         . "<table><tr><th>Name</th><th>Role</th><th>Created</th><th>Sessions</th><th></th></tr>\n" . $rows . "</table>"
-        . "<h2>New account</h2><form method=\"post\" action=\"/admin/users/create\">"
+        . "<h2>New account</h2><form method=\"post\" action=\"/admin/users/create\">" . $self->r()->csrf_field() . ""
         . "<p><label>Name<br><input type=\"text\" name=\"user\"></label></p>"
         . "<p><label>Password<br><input type=\"password\" name=\"password\"></label></p>"
         . "<p><label><input type=\"checkbox\" name=\"admin\" value=\"1\"> admin</label></p>"

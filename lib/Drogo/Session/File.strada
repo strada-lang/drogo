@@ -1,0 +1,110 @@
+package Drogo::Session::File;
+version "0.27.0";
+
+# Drogo::Session::File - sessions as files of one directory, a file a
+# session, named by its id. The default store: it needs nothing set up
+# and every worker process of a server sees the same sessions.
+#
+#   Drogo::Session::File->new(dir => "var/sessions")
+#
+# The directory is made (mode 0700) when it is not there. A file is
+# written under another name and renamed, so a reader never sees half of
+# one. Finding a person's sessions (remove_owned, count_owned) reads every
+# file: with many sessions, use a database.
+
+use JSON;
+
+func new(scalar $class, hash %p) scalar {
+    my str $dir = "" . ($p{"dir"} // "");
+    die("Drogo::Session::File: no dir given\n") if $dir eq "";
+    return bless({ "dir" => $dir, "made" => 0 }, "Drogo::Session::File");
+}
+
+func dir(scalar $self) str {
+    unless ($self->{"made"}) {
+        core::mkdir($self->{"dir"}, 448) unless -d $self->{"dir"};
+        die("Drogo::Session::File: cannot make the directory " . $self->{"dir"} . "\n")
+            unless -d $self->{"dir"};
+        $self->{"made"} = 1;
+    }
+    return $self->{"dir"};
+}
+
+func ok_id(scalar $id) int {
+    return "" . $id =~ /^[0-9a-f]{48}$/ ? 1 : 0;
+}
+
+# { "e" => expires, "o" => owner, "d" => data } of a file, or undef.
+func read_file(str $file) scalar {
+    return undef unless -f $file;
+
+    my scalar $row = undef;
+    try {
+        $row = JSON::decode(core::slurp($file));
+    } catch ($e) {
+        return undef;
+    }
+    return undef unless (ref($row) eq "HASH" && ref($row->{"d"}) eq "HASH");
+    return $row;
+}
+
+func load(scalar $self, str $id) scalar {
+    return undef unless Drogo::Session::File::ok_id($id);
+
+    my scalar $row = Drogo::Session::File::read_file($self->dir() . "/" . $id);
+    return undef unless defined($row);
+    return [$row->{"d"}, int($row->{"e"}), "" . ($row->{"o"} // "")];
+}
+
+func save(scalar $self, str $id, scalar $data, int $expires, str $owner) void {
+    return unless Drogo::Session::File::ok_id($id);
+
+    my str $file = $self->dir() . "/" . $id;
+    my str $tmp  = $file . "." . core::getpid() . ".tmp";
+
+    unless (core::spew($tmp, JSON::encode({ "e" => $expires, "o" => $owner, "d" => $data }))) {
+        die("Drogo::Session::File: cannot write " . $tmp . "\n");
+    }
+    core::chmod($tmp, 384);
+    core::rename($tmp, $file);
+}
+
+func remove(scalar $self, str $id) void {
+    return unless Drogo::Session::File::ok_id($id);
+    core::unlink($self->dir() . "/" . $id);
+}
+
+func sweep(scalar $self) void {
+    my int $now = core::time();
+    foreach my str $name (core::readdir($self->dir())) {
+        next unless Drogo::Session::File::ok_id($name);
+        my str $file = $self->{"dir"} . "/" . $name;
+        my scalar $row = Drogo::Session::File::read_file($file);
+        core::unlink($file) if (!defined($row) || int($row->{"e"}) < $now);
+    }
+}
+
+func remove_owned(scalar $self, str $owner) int {
+    my int $n = 0;
+    foreach my str $name (core::readdir($self->dir())) {
+        next unless Drogo::Session::File::ok_id($name);
+        my str $file = $self->{"dir"} . "/" . $name;
+        my scalar $row = Drogo::Session::File::read_file($file);
+        next unless (defined($row) && "" . ($row->{"o"} // "") eq $owner);
+        core::unlink($file);
+        $n = $n + 1;
+    }
+    return $n;
+}
+
+func count_owned(scalar $self, str $owner) int {
+    my int $now = core::time();
+    my int $n = 0;
+    foreach my str $name (core::readdir($self->dir())) {
+        next unless Drogo::Session::File::ok_id($name);
+        my scalar $row = Drogo::Session::File::read_file($self->{"dir"} . "/" . $name);
+        next unless (defined($row) && "" . ($row->{"o"} // "") eq $owner);
+        $n = $n + 1 if int($row->{"e"}) >= $now;
+    }
+    return $n;
+}

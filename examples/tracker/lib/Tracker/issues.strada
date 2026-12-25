@@ -69,7 +69,7 @@ func create(scalar $self) :Action {
 
     $self->page("Open an issue",
         ($problem eq "" ? "" : "<p class=\"closed\"><b>" . $problem . "</b></p>")
-        . "<form method=\"post\" action=\"/issues/create\">"
+        . "<form method=\"post\" action=\"/issues/create\">" . $self->r()->csrf_field() . ""
         . "<p><input type=\"text\" name=\"title\" placeholder=\"Title\" value=\""
         . $self->h($self->field("title")) . "\"></p>"
         . "<p><textarea name=\"body\" rows=\"5\" placeholder=\"What happens?\">"
@@ -97,10 +97,10 @@ func show(scalar $self) :ActionRegex('^(\d+)$') {
     my str $forms = "<p class=\"note\"><a href=\"/login\">Sign in</a> to comment or close.</p>";
     if ($self->user() ne "") {
         my str $verb = $state eq "open" ? "close" : "reopen";
-        $forms = "<form method=\"post\" action=\"/issues/" . $id . "/comment\">"
+        $forms = "<form method=\"post\" action=\"/issues/" . $id . "/comment\">" . $self->r()->csrf_field() . ""
             . "<p><textarea name=\"text\" rows=\"3\" placeholder=\"Comment\"></textarea></p>"
             . "<p><button>Comment</button></p></form>"
-            . "<form method=\"post\" action=\"/issues/" . $id . "/" . $verb . "\">"
+            . "<form method=\"post\" action=\"/issues/" . $id . "/" . $verb . "\">" . $self->r()->csrf_field() . ""
             . "<p><button>" . ucfirst($verb) . " issue</button></p></form>";
     }
 

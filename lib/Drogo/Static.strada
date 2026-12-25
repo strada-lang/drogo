@@ -16,6 +16,13 @@ version "0.27.0";
 # prefix that names no servable file goes to bad_dispatch; it is never
 # looked for among the actions.
 #
+# Each file is sent with Last-Modified and an ETag (If-None-Match and
+# If-Modified-Since are answered 304) and Accept-Ranges: a request for one
+# byte range gets 206 with that part, so a download can be resumed and a
+# player can seek. `static_max_age => SECONDS` on the same line adds
+# Cache-Control: public, max-age=SECONDS; without it a browser asks again
+# each time and is told 304.
+#
 # What is refused, as "no such file":
 #   - a path component that is "..", ".", or starts with "." (.git, .env)
 #   - a component with a backslash or a NUL byte
@@ -158,6 +165,48 @@ func content_type(str $path) str {
 # Drogo::Static::set_type("md", "text/markdown; charset=utf-8")
 func set_type(str $ext, str $type) void {
     $types{lc($ext)} = $type;
+}
+
+# A validator for a file's contents as far as they can be told without
+# reading them: its size and modification time.
+func etag(int $size, int $mtime) str {
+    return sprintf("\"%x-%x\"", $size, $mtime);
+}
+
+# What a Range header asks of a file of $size bytes: [first, last] for
+# one satisfiable range, [-1, -1] for one that cannot be met (416), and
+# undef for anything else (no header, another unit, several ranges, bad
+# syntax), which means the whole file.
+func byte_range(scalar $header, int $size) scalar {
+    return undef unless defined($header);
+
+    my str $text = "" . $header;
+    $text =~ s/\s+//g;
+    return undef unless $text =~ /^bytes=(\d*)-(\d*)$/;
+
+    my str $from = "" . $1;
+    my str $to   = "" . $2;
+    return undef if ($from eq "" && $to eq "");
+    return undef if (length($from) > 15 || length($to) > 15);
+
+    if ($from eq "") {
+        # the last N bytes
+        my int $n = int($to);
+        return [-1, -1] if ($n == 0 || $size == 0);
+        $n = $size if $n > $size;
+        return [$size - $n, $size - 1];
+    }
+
+    my int $first = int($from);
+    return [-1, -1] if $first >= $size;
+
+    my int $last = $size - 1;
+    if ($to ne "") {
+        $last = int($to);
+        return undef if $last < $first;
+        $last = $size - 1 if $last >= $size;
+    }
+    return [$first, $last];
 }
 
 # An HTTP date: "Thu, 24 Dec 2026 20:40:35 GMT".

@@ -1,0 +1,217 @@
+# Form tokens (csrf), the small helpers, the route list, development mode,
+# the default 404, and caching / ranges of files.
+
+use Test;
+use Drogo;
+use Extra;
+
+package main;
+
+func cookie_value(scalar $r, str $name) str {
+    my scalar $set = $r->{"headers_out"}->{"Set-Cookie"};
+    return "" unless defined($set);
+    my array @all = ref($set) eq "ARRAY" ? @{$set} : ($set);
+    foreach my scalar $line (@all) {
+        return "" . $1 if "" . $line =~ /^${name}=([^;]*)/;
+    }
+    return "";
+}
+
+func main() int {
+    my array @warnings = ();
+    Drogo::Guts::set_warn_handler(func (str $message) { push(@warnings, $message); });
+
+    # ---------------------------------------------------------------- helpers
+    Drogo::Dispatch::setup("Extra");
+
+    my scalar $r = Extra->handler("uri" => "/helpers", "args" => "pad=%20%20x%20y%20&many=one&many=two");
+    Test::is($r->{"output"}, "&lt;a href=&quot;x&quot;&gt;Tom &amp; &#39;Jerry&#39;&lt;/a&gt;|0|1|[x y]|[one]|[]",
+        "escape_html, is_post, is_get, field");
+    $r = Extra->handler("uri" => "/helpers", "request_method" => "POST", "request_body" => "pad=z");
+    Test::like($r->{"output"}, "\\|1\\|0\\|\\[z\\]", "is_post for a POST, field from the body");
+
+    $r = Extra->handler("uri" => "/go");
+    Test::is_num($r->{"status"}, 303, "redirect: 303 by default");
+    Test::is($r->{"headers_out"}->{"Location"}, "/there", "Location");
+    Test::is($r->{"output"}, "before", "and the action ends there");
+    $r = Extra->handler("uri" => "/moved");
+    Test::is_num($r->{"status"}, 301, "redirect with a status");
+
+    # $self->r without parentheses
+    $r = Extra->handler("uri" => "/cap-ab-12");
+    Test::is($r->{"output"}, "ab,12", "\$self->r->matches()");
+
+    # --------------------------------------------------------- default 404
+    $r = Extra->handler("uri" => "/no/such/page");
+    Test::is_num($r->{"status"}, 404, "a class without bad_dispatch answers 404");
+    Test::is($r->{"output"}, "Not Found\n", "with Drogo's plain page");
+
+    # ------------------------------------------------------------- routes
+    my str $routes = Drogo::routes_text("Extra");
+    Test::like($routes, "(?m)^/ +Extra::home +Index\$", "routes: index");
+    Test::like($routes, "(?m)^/save +Extra::save +Action\$", "routes: action");
+    Test::like($routes, "(?m)^/everything/\\* +Extra::everything +ActionMatch\$", "routes: action match");
+    Test::like($routes, "(?m)^/reports/daily +Extra::exact +Path\$", "routes: path");
+    Test::like($routes, "(?m)^/ ~ \\^cap-.* +Extra::cap +ActionRegex\$", "routes: regex");
+    Test::like($routes, "(?m)^/sub/ +Extra::sub::home +Index\$", "routes: a class below");
+    Test::like($routes, "(?m)^/sub/item +Extra::sub::item +Action\$", "routes: its action");
+    Test::unlike($routes, "TestApp|Guarded|init|error", "routes: nothing else");
+
+    Drogo::Dispatch::setup("Extra", "mapping" => { "shop" => "Extra::sub" }, "static" => { "assets" => "/tmp" });
+    $routes = Drogo::routes_text("Extra");
+    Test::like($routes, "(?m)^/shop/item +Extra::sub::item +Action\$", "routes: through a mapping");
+    Test::like($routes, "(?m)^/assets/\\.\\.\\. +/tmp +files\$", "routes: static files");
+    my array @list = Drogo::routes("Extra");
+    Test::is($list[0]->{"path"}, "/", "routes(): a list, sorted by path");
+
+    # --------------------------------------------------------------- csrf
+    Drogo::Dispatch::setup("Extra", "csrf" => 1, "csrf_exempt" => ["sub/item"]);
+
+    $r = Extra->handler("uri" => "/");
+    my str $token = cookie_value($r, "drogo_csrf");
+    Test::like($token, "^[0-9a-f]{32}\$", "csrf_field sets the cookie");
+    Test::like($r->{"output"}, "name=\"_csrf\" value=\"" . $token . "\"", "and puts the same value in the form");
+    Test::like("" . $r->{"headers_out"}->{"Set-Cookie"}, "HttpOnly; SameSite=Lax", "cookie attributes");
+
+    my hash %with = ("cookie" => "drogo_csrf=" . $token);
+    $r = Extra->handler("uri" => "/", "headers_in" => \%with);
+    Test::is(cookie_value($r, "drogo_csrf"), "", "a browser that has the cookie keeps it");
+    Test::like($r->{"output"}, $token, "and gets the same token");
+
+    @Extra::calls = ();
+    @warnings = ();
+    $r = Extra->handler("uri" => "/save", "request_method" => "POST", "request_body" => "what=x");
+    Test::is_num($r->{"status"}, 403, "POST without a token: 403");
+    Test::is(join(",", @Extra::calls), "init", "the action did not run");
+    Test::like(scalar(@warnings) ? $warnings[0] : "", "POST /save refused", "and it is logged");
+
+    $r = Extra->handler("uri" => "/save", "request_method" => "POST",
+        "request_body" => "what=x&_csrf=" . $token);
+    Test::is_num($r->{"status"}, 403, "token in the form but no cookie: 403");
+
+    $r = Extra->handler("uri" => "/save", "request_method" => "POST", "headers_in" => \%with,
+        "request_body" => "what=x&_csrf=" . ("0" x 32));
+    Test::is_num($r->{"status"}, 403, "another token: 403");
+
+    $r = Extra->handler("uri" => "/save", "request_method" => "POST", "headers_in" => \%with,
+        "request_body" => "what=x&_csrf=" . $token);
+    Test::is($r->{"output"}, "saved x", "cookie and form field agree: the action runs");
+
+    my hash %hdr = ("cookie" => "drogo_csrf=" . $token, "X-CSRF-Token" => $token);
+    $r = Extra->handler("uri" => "/save", "request_method" => "POST", "headers_in" => \%hdr,
+        "request_body" => "what=y");
+    Test::is($r->{"output"}, "saved y", "or the X-CSRF-Token header");
+
+    $r = Extra->handler("uri" => "/save", "args" => "what=g");
+    Test::is($r->{"output"}, "saved g", "GET is not checked");
+
+    $r = Extra->handler("uri" => "/sub/item", "request_method" => "POST");
+    Test::is($r->{"output"}, "item", "an exempt path is not checked");
+
+    $r = Extra->handler("uri" => "/sub/", "request_method" => "POST");
+    Test::is_num($r->{"status"}, 419, "a class's own csrf_failed answers");
+    Test::is($r->{"output"}, "expired", "with its page");
+
+    $r = Extra->handler("uri" => "/nothing", "request_method" => "POST");
+    Test::is_num($r->{"status"}, 404, "a POST to no page is still 404");
+
+    # --------------------------------------------------------------- debug
+    Drogo::Dispatch::setup("Extra");
+    @warnings = ();
+    $r = Extra->handler("uri" => "/boom");
+    Test::is($r->{"output"}, "app error: kaboom in <b>extra</b>\n", "without debug: the application's error handler");
+    Test::like(Drogo::Guts::error_trace(), "thrower", "error_trace names where it was thrown");
+
+    Drogo::Dispatch::setup("Extra", "debug" => 1);
+    $r = Extra->handler("uri" => "/boom", "args" => "a=1");
+    Test::is_num($r->{"status"}, 500, "debug: 500");
+    Test::like($r->{"output"}, "Exception in Extra::boom", "debug: names the action");
+    Test::like($r->{"output"}, "kaboom in &lt;b&gt;extra&lt;/b&gt;", "debug: the exception, escaped");
+    Test::like($r->{"output"}, "thrower", "debug: the trace");
+    Test::like($r->{"output"}, "GET /boom\\?a=1", "debug: the request");
+    Test::unlike($r->{"output"}, "app error", "debug: not the application's page");
+
+    $r = Extra->handler("uri" => "/sub/nothing");
+    Test::is_num($r->{"status"}, 404, "debug: missing page is 404");
+    Test::like($r->{"output"}, "Extra::sub has no function nothing", "debug: what was looked for");
+    Test::like($r->{"output"}, "<td>/sub/item</td><td>Extra::sub::item</td><td>Action</td>", "debug: the routes");
+
+    $r = Extra->handler("uri" => "/");
+    Test::like($r->{"output"}, "<form>", "debug: pages that work are untouched");
+
+    # ----------------------------------------------- files: caching, ranges
+    my str $top = core::mkdtemp("/tmp/drogo-extras-XXXXXX");
+    my str $data = "";
+    my int $i = 0;
+    while ($i < 26) { $data .= chr(97 + $i); $i = $i + 1; }
+    core::spew($top . "/abc.txt", $data);
+
+    my str $big = "";
+    $i = 0;
+    while ($i < 20000) { $big .= $data; $i = $i + 1; }        # 520000 bytes
+    core::spew($top . "/big.txt", $big);
+
+    Drogo::Dispatch::setup("Extra", "static" => { "f" => $top }, "static_max_age" => 3600);
+
+    $r = Extra->handler("uri" => "/f/abc.txt");
+    my str $etag = "" . $r->{"headers_out"}->{"ETag"};
+    Test::like($etag, "^\"[0-9a-f]+-[0-9a-f]+\"\$", "ETag");
+    Test::is($r->{"headers_out"}->{"Accept-Ranges"}, "bytes", "Accept-Ranges");
+    Test::is($r->{"headers_out"}->{"Cache-Control"}, "public, max-age=3600", "Cache-Control from static_max_age");
+
+    my hash %h = ("If-None-Match" => $etag);
+    $r = Extra->handler("uri" => "/f/abc.txt", "headers_in" => \%h);
+    Test::is_num($r->{"status"}, 304, "If-None-Match: 304");
+    %h = ("If-None-Match" => "\"other\", W/" . $etag);
+    $r = Extra->handler("uri" => "/f/abc.txt", "headers_in" => \%h);
+    Test::is_num($r->{"status"}, 304, "in a list, weak form: 304");
+    %h = ("If-None-Match" => "\"other\"", "If-Modified-Since" => "" . $r->{"headers_out"}->{"Last-Modified"});
+    $r = Extra->handler("uri" => "/f/abc.txt", "headers_in" => \%h);
+    Test::is_num($r->{"status"}, 200, "another tag: the file (If-None-Match wins over the date)");
+
+    %h = ("Range" => "bytes=2-5");
+    $r = Extra->handler("uri" => "/f/abc.txt", "headers_in" => \%h);
+    Test::is_num($r->{"status"}, 206, "Range: 206");
+    Test::is($r->{"output"}, "cdef", "the part");
+    Test::is($r->{"headers_out"}->{"Content-Range"}, "bytes 2-5/26", "Content-Range");
+
+    %h = ("Range" => "bytes=20-");
+    $r = Extra->handler("uri" => "/f/abc.txt", "headers_in" => \%h);
+    Test::is($r->{"output"}, "uvwxyz", "open-ended range");
+    %h = ("Range" => "bytes=-3");
+    $r = Extra->handler("uri" => "/f/abc.txt", "headers_in" => \%h);
+    Test::is($r->{"output"}, "xyz", "the last bytes");
+    %h = ("Range" => "bytes=24-99");
+    $r = Extra->handler("uri" => "/f/abc.txt", "headers_in" => \%h);
+    Test::is($r->{"headers_out"}->{"Content-Range"}, "bytes 24-25/26", "end past the file is cut");
+
+    %h = ("Range" => "bytes=26-");
+    $r = Extra->handler("uri" => "/f/abc.txt", "headers_in" => \%h);
+    Test::is_num($r->{"status"}, 416, "start past the file: 416");
+    Test::is($r->{"headers_out"}->{"Content-Range"}, "bytes */26", "with the size");
+
+    foreach my str $odd ("bytes=0-1,4-5", "items=0-1", "bytes=5-2", "bytes=x") {
+        %h = ("Range" => $odd);
+        $r = Extra->handler("uri" => "/f/abc.txt", "headers_in" => \%h);
+        Test::is_num($r->{"status"}, 200, "the whole file for Range: " . $odd);
+    }
+
+    %h = ("Range" => "bytes=0-1", "If-Range" => $etag);
+    $r = Extra->handler("uri" => "/f/abc.txt", "headers_in" => \%h);
+    Test::is_num($r->{"status"}, 206, "If-Range with the current tag: the part");
+    %h = ("Range" => "bytes=0-1", "If-Range" => "\"stale\"");
+    $r = Extra->handler("uri" => "/f/abc.txt", "headers_in" => \%h);
+    Test::is_num($r->{"status"}, 200, "If-Range with another: the whole file");
+
+    # a range of a file that is streamed
+    %h = ("Range" => "bytes=100000-419999");
+    $r = Extra->handler("uri" => "/f/big.txt", "headers_in" => \%h);
+    Test::is_num($r->{"status"}, 206, "a large range");
+    Test::ok($r->{"output"} eq substr($big, 100000, 320000), "320000 bytes from the middle, streamed");
+
+    core::unlink($top . "/abc.txt");
+    core::unlink($top . "/big.txt");
+    core::rmdir($top);
+
+    return Test::done_testing();
+}

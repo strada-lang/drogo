@@ -20,10 +20,23 @@ extends Tracker::Page;
 #   static          /static/... is the files of public/ (the style sheet),
 #                   relative to the directory the server is started in;
 #                   $TRACKER_PUBLIC names another.
+#   static_max_age  a browser keeps the style sheet five minutes
+#   csrf            a POST must carry this browser's form token: every
+#                   form has $self->r()->csrf_field() in it, and the API
+#                   takes the X-CSRF-Token header
+#   session         $self->r()->session(): who is signed in. The rows are
+#                   in the SQLite database of the accounts
+#                   (Tracker::Users::sessions makes the store)
+#   debug           with TRACKER_DEBUG=1 in the environment, exceptions
+#                   and missing pages are explained in the browser
 use Drogo::Dispatch (
-    auto_redirect => 1,
-    mapping       => { admin => "Tracker::Admin" },
-    static        => { "static" => (core::getenv("TRACKER_PUBLIC") // "public") }
+    auto_redirect  => 1,
+    mapping        => { admin => "Tracker::Admin" },
+    static         => { "static" => (core::getenv("TRACKER_PUBLIC") // "public") },
+    static_max_age => 300,
+    csrf           => 1,
+    session        => { store => \&Tracker::Users::sessions },
+    debug          => (core::getenv("TRACKER_DEBUG") ? 1 : 0)
 );
 
 use Tracker::issues;
@@ -33,19 +46,20 @@ use Tracker::Admin;
 # ---------------------------------------------------------------- hooks
 
 # Before every action, in every class below: who is signed in. The
-# cookie holds a session token; the account it belongs to is looked up in
-# the user database.
+# browser's session names its owner; the account is looked up in the user
+# database, and a session whose account is gone is ended.
 func init(scalar $self) {
-    my hash %cookies = $self->r()->cookie()->read();
-    return unless exists($cookies{"tracker_session"});
+    my scalar $session = $self->r()->session();
+    return if $session->owner() eq "";
 
-    my str $token = "" . $cookies{"tracker_session"}->value();
-    my scalar $account = Tracker::Users::session_user($token);
-    return unless defined($account);
+    my scalar $account = Tracker::Users::find($session->owner());
+    unless (defined($account)) {
+        $session->destroy();
+        return;
+    }
 
-    $self->{"user"}    = "" . $account->{"name"};
-    $self->{"role"}    = "" . $account->{"role"};
-    $self->{"session"} = $token;
+    $self->{"user"} = "" . $account->{"name"};
+    $self->{"role"} = "" . $account->{"role"};
 }
 
 # After the response has gone out.
@@ -90,17 +104,13 @@ func home(scalar $self) :Index {
         . "<p class=\"note\">This is throwaway data. <a href=\"/admin/\">Admin</a> puts the samples back.</p>");
 }
 
-# Start a session for $name and send its cookie. HttpOnly: scripts in the
-# page cannot read it. SameSite=Lax: another site's form cannot send it.
+# Sign $name in: the session gets a new id (one planted in the browser
+# before is then worth nothing) and is marked as $name's. Drogo sends the
+# cookie: HttpOnly, so scripts in the page cannot read it.
 func sign_in(scalar $self, str $name) void {
-    $self->r()->cookie()->set(
-        "-name"     => "tracker_session",
-        "-value"    => Tracker::Users::start_session($name),
-        "-path"     => "/",
-        "-max-age"  => "+7d",
-        "-httponly" => 1,
-        "-samesite" => "Lax"
-    );
+    my scalar $session = $self->r()->session();
+    $session->regenerate();
+    $session->owner($name);
 }
 
 # Where to go after signing in: a path of this site, else "/".
@@ -112,7 +122,7 @@ func return_to(scalar $self) str {
 }
 
 func account_form(scalar $self, str $action, str $button, str $name) str {
-    return "<form method=\"post\" action=\"" . $action . "\">"
+    return "<form method=\"post\" action=\"" . $action . "\">" . $self->r()->csrf_field() . ""
         . "<input type=\"hidden\" name=\"next\" value=\"" . $self->h($self->return_to()) . "\">"
         . "<p><label>Name<br><input type=\"text\" name=\"user\" value=\"" . $self->h($name) . "\" autofocus></label></p>"
         . "<p><label>Password<br><input type=\"password\" name=\"password\"></label></p>"
@@ -188,18 +198,17 @@ func account(scalar $self) :Action {
 
     $self->page("Your account", $note
         . "<p>Signed in as <b>" . $self->h($self->user()) . "</b> (" . $self->h($self->role()) . "), "
-        . Tracker::Users::session_count($self->user()) . " session(s).</p>"
-        . "<h2>Change the password</h2><form method=\"post\" action=\"/account\">"
+        . Tracker::Users::sessions()->count_owned($self->user()) . " session(s).</p>"
+        . "<h2>Change the password</h2><form method=\"post\" action=\"/account\">" . $self->r()->csrf_field() . ""
         . "<p><label>Current password<br><input type=\"password\" name=\"current\"></label></p>"
         . "<p><label>New password<br><input type=\"password\" name=\"new\"></label></p>"
         . "<p><button>Change</button></p></form>");
 }
 
-# /logout: ends the session (the token is of no use afterwards) and
-# removes the cookie.
+# /logout: ends the session (its id is of no use afterwards) and clears
+# the cookie.
 func logout(scalar $self) :Action {
-    Tracker::Users::end_session("" . $self->{"session"}) if defined($self->{"session"});
-    $self->r()->cookie()->set("-name" => "tracker_session", "-value" => "", "-path" => "/", "-max-age" => "-1d");
+    $self->r()->session()->destroy();
     $self->redirect("/");
 }
 

@@ -1,0 +1,62 @@
+package Drogo::Session::Memory;
+version "0.27.0";
+
+# Drogo::Session::Memory - sessions in a hash of the process. For tests
+# and for a server that is one process (HTTP::Server). Under a server
+# with several worker processes (Cannoli) each would have its own, and a
+# browser would seem to be signed in on one request and not on the next.
+#
+#   Drogo::Session::Memory->new()
+
+func new(scalar $class) scalar {
+    return bless({ "rows" => {} }, "Drogo::Session::Memory");
+}
+
+# Stored values are copies, as they would be in any other store.
+func load(scalar $self, str $id) scalar {
+    my scalar $row = $self->{"rows"}->{$id};
+    return undef unless defined($row);
+    return [clone($row->[0]), $row->[1], $row->[2]];
+}
+
+func save(scalar $self, str $id, scalar $data, int $expires, str $owner) void {
+    $self->{"rows"}->{$id} = [clone($data), $expires, $owner];
+}
+
+func _keep(scalar $self, scalar $keep) void {
+    my hash %kept = ();
+    foreach my str $id (keys(%{$self->{"rows"}})) {
+        $kept{$id} = $self->{"rows"}->{$id} if $keep->($id, $self->{"rows"}->{$id});
+    }
+    $self->{"rows"} = \%kept;
+}
+
+func remove(scalar $self, str $id) void {
+    $self->_keep(func (str $have, scalar $row) { return $have ne $id; });
+}
+
+func sweep(scalar $self) void {
+    my int $now = core::time();
+    $self->_keep(func (str $have, scalar $row) { return $row->[1] >= $now; });
+}
+
+func remove_owned(scalar $self, str $owner) int {
+    my int $before = scalar(keys(%{$self->{"rows"}}));
+    $self->_keep(func (str $have, scalar $row) { return $row->[2] ne $owner; });
+    return $before - scalar(keys(%{$self->{"rows"}}));
+}
+
+func count_owned(scalar $self, str $owner) int {
+    my int $now = core::time();
+    my int $n = 0;
+    foreach my str $id (keys(%{$self->{"rows"}})) {
+        my scalar $row = $self->{"rows"}->{$id};
+        $n = $n + 1 if ($row->[2] eq $owner && $row->[1] >= $now);
+    }
+    return $n;
+}
+
+# How many sessions are held (for tests).
+func size(scalar $self) int {
+    return scalar(keys(%{$self->{"rows"}}));
+}

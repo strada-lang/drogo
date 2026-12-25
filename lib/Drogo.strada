@@ -51,6 +51,10 @@ version "0.27.0";
 use Drogo::Guts;
 use Drogo::Cookie;
 use Drogo::Static;
+use Drogo::Routes;
+use Drogo::Debug;
+use Drogo::Session;
+use Drogo::Session::Memory;
 use Drogo::Dispatcher::Attributes;
 use Drogo::Dispatcher;
 use Drogo::Dispatch ();        # loaded only: Drogo itself is not a dispatch class
@@ -61,6 +65,19 @@ use Drogo::Server;
 use Drogo::Server::Test;
 
 func VERSION() str { return "0.27"; }
+
+# Drogo::routes(CLASS) - what the application whose root class is CLASS
+# answers: a list of { path, class, function, kind }, sorted by path.
+# Drogo::routes_text(CLASS) is the same as text, one route a line.
+func routes(str $class) array {
+    my scalar $params = Drogo::Dispatch::params_for(Drogo::Dispatch::dispatch_class($class));
+    return Drogo::Routes::list($class, $params->{"mapping"}, $params->{"static"});
+}
+
+func routes_text(str $class) str {
+    my scalar $params = Drogo::Dispatch::params_for(Drogo::Dispatch::dispatch_class($class));
+    return Drogo::Routes::text($class, $params->{"mapping"}, $params->{"static"});
+}
 
 # Drogo::dispatch(CLASS, PARAMS...) - what `use Drogo::Dispatch (PARAMS);`
 # does, for a class named at run time.

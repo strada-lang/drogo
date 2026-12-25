@@ -1,0 +1,234 @@
+package Drogo::Session;
+version "0.27.0";
+
+# Drogo::Session - data kept for one browser between requests. (An
+# addition to Perl's Drogo.)
+#
+#   use Drogo::Dispatch (session => 1);
+#
+#   my scalar $s = $self->r()->session();
+#   $s->set("user", "ada");            # the browser gets its cookie now
+#   my scalar $who = $s->get("user");  # on a later request
+#   $s->remove("user");
+#   $s->regenerate();                  # new id, same data: call it at sign-in
+#   $s->destroy();                     # sign out: data gone, cookie cleared
+#
+# The browser holds only an id (the cookie drogo_session: 48 hex digits,
+# HttpOnly, SameSite=Lax); the data is in a store on the server. A browser
+# gets an id the first time something is set, so visitors who are only
+# reading have no session and cost nothing. What was set is saved once,
+# when the response is sent. Values are what JSON can hold: strings,
+# numbers, arrays and hashes of them.
+#
+# Settings: `session => 1` for the defaults, or a hash:
+#   store   where the data is: a store object, or a function that returns
+#           one (called once in each process, the first time a session is
+#           used). Default: Drogo::Session::File in
+#           $TMPDIR/drogo-sessions-UID.
+#   ttl     seconds a session lives after it was last saved (default
+#           604800, a week). One that is used past half of that is saved
+#           again and its cookie renewed, so it lasts while it is used.
+#   cookie  the cookie's name (default drogo_session)
+#   secure  1: the cookie is sent over https only
+#
+# Stores:
+#   Drogo::Session::File    a directory, one file a session. Works under
+#                           every server.
+#   Drogo::Session::DBI     a table of a database, through DBI.
+#   Drogo::Session::Memory  a hash of the process. For tests and a
+#                           one-process server (HTTP::Server); under
+#                           Cannoli every worker would have its own.
+# A store is any object with these methods:
+#   load($id)      [DATA, EXPIRES, OWNER], or undef when there is none
+#   save($id, $data, $expires, $owner)
+#   remove($id)
+#   sweep()        remove what has expired
+#   remove_owned($owner), count_owned($owner)
+#
+# The owner is a name the application gives a session ($s->owner("ada")),
+# kept beside the data so that the store can find a person's sessions:
+# count them, or end them all when the password changes
+# ($s->store()->remove_owned("ada")). In a database it is a column.
+
+use Drogo::Session::File;
+
+our scalar $default_store = undef;
+our int $commits = 0;
+
+# The store functions already called, by their text form.
+our hash %made_stores = ();
+
+func default_store() scalar {
+    unless (defined($default_store)) {
+        my str $tmp = "" . (core::getenv("TMPDIR") // "/tmp");
+        $default_store = Drogo::Session::File->new(
+            "dir" => $tmp . "/drogo-sessions-" . core::getuid());
+    }
+    return $default_store;
+}
+
+func store_of(scalar $given) scalar {
+    return Drogo::Session::default_store() unless defined($given);
+    return $given unless ref($given) eq "CODE";
+
+    my str $key = "" . $given;
+    $made_stores{$key} = $given->() unless defined($made_stores{$key});
+    return $made_stores{$key};
+}
+
+func valid_id(scalar $id) int {
+    return (defined($id) && "" . $id =~ /^[0-9a-f]{48}$/) ? 1 : 0;
+}
+
+# Drogo::Session::start(SETTINGS, COOKIE VALUE) - the session of a
+# request: the stored one when the cookie names one that has not expired,
+# else an empty one without an id. $self->r()->session() calls this.
+func start(scalar $settings, scalar $cookie_id) scalar {
+    my hash %cfg = ();
+    %cfg = %{$settings} if ref($settings) eq "HASH";
+
+    my scalar $self = bless({
+        "id"     => "",
+        "data"   => {},
+        "owner"  => "",
+        "store"  => Drogo::Session::store_of($cfg{"store"}),
+        "ttl"    => (defined($cfg{"ttl"}) ? int($cfg{"ttl"}) : 604800),
+        "dirty"  => 0,
+        "cookie" => ""
+    }, "Drogo::Session");
+
+    if (Drogo::Session::valid_id($cookie_id)) {
+        my int $now = core::time();
+        my scalar $row = $self->{"store"}->load("" . $cookie_id);
+
+        if (ref($row) eq "ARRAY" && ref($row->[0]) eq "HASH" && int($row->[1]) >= $now) {
+            $self->{"id"}    = "" . $cookie_id;
+            $self->{"data"}  = $row->[0];
+            $self->{"owner"} = "" . ($row->[2] // "");
+
+            # past half its life: save again, renew the cookie
+            if (int($row->[1]) - $now < $self->{"ttl"} / 2) {
+                $self->{"dirty"}  = 1;
+                $self->{"cookie"} = "set";
+            }
+        }
+    }
+
+    return $self;
+}
+
+func _need_id(scalar $self) void {
+    return unless $self->{"id"} eq "";
+    $self->{"id"}     = core::random_bytes_hex(24);
+    $self->{"cookie"} = "set";
+    $self->{"dirty"}  = 1;
+}
+
+# The id, making one if the browser has none yet.
+func id(scalar $self) str {
+    Drogo::Session::_need_id($self);
+    return $self->{"id"};
+}
+
+# True when the browser has a session (it came with a valid cookie, or
+# something was set in this request).
+func active(scalar $self) int {
+    return $self->{"id"} eq "" ? 0 : 1;
+}
+
+func get(scalar $self, str $name) scalar {
+    return $self->{"data"}->{$name};
+}
+
+func has(scalar $self, str $name) int {
+    return exists($self->{"data"}->{$name}) ? 1 : 0;
+}
+
+func set(scalar $self, str $name, scalar $value) void {
+    Drogo::Session::_need_id($self);
+    $self->{"data"}->{$name} = $value;
+    $self->{"dirty"} = 1;
+}
+
+func remove(scalar $self, str $name) void {
+    return unless exists($self->{"data"}->{$name});
+    my hash %kept = ();
+    foreach my str $key (keys(%{$self->{"data"}})) {
+        $kept{$key} = $self->{"data"}->{$key} unless $key eq $name;
+    }
+    $self->{"data"}  = \%kept;
+    $self->{"dirty"} = 1;
+}
+
+# The names that are set.
+func names(scalar $self) array {
+    my array @all = sort(keys(%{$self->{"data"}}));
+    return @all;
+}
+
+# Forget the data; the session and its id stay.
+func clear(scalar $self) void {
+    $self->{"data"}  = {};
+    $self->{"dirty"} = 1 unless $self->{"id"} eq "";
+}
+
+# $s->owner("ada") names whose session this is; $s->owner() reads it.
+func owner(scalar $self, scalar $name = undef) str {
+    if (defined($name)) {
+        Drogo::Session::_need_id($self);
+        $self->{"owner"} = "" . $name;
+        $self->{"dirty"} = 1;
+    }
+    return $self->{"owner"};
+}
+
+# A new id for the same data, and the old one is gone. Call it when
+# someone signs in: an id that was planted in the browser beforehand is
+# then worth nothing.
+func regenerate(scalar $self) void {
+    $self->{"store"}->remove($self->{"id"}) unless $self->{"id"} eq "";
+    $self->{"id"} = "";
+    Drogo::Session::_need_id($self);
+}
+
+# End the session: its data is removed from the store and the browser's
+# cookie is cleared.
+func destroy(scalar $self) void {
+    return if $self->{"id"} eq "";
+    $self->{"store"}->remove($self->{"id"});
+    $self->{"id"}     = "";
+    $self->{"data"}   = {};
+    $self->{"owner"}  = "";
+    $self->{"dirty"}  = 0;
+    $self->{"cookie"} = "clear";
+}
+
+func store(scalar $self) scalar {
+    return $self->{"store"};
+}
+
+func ttl(scalar $self) int {
+    return $self->{"ttl"};
+}
+
+# Write what changed to the store. Drogo calls it when the response is
+# sent; a long-running action can call it earlier.
+func commit(scalar $self) void {
+    return unless ($self->{"dirty"} && $self->{"id"} ne "");
+
+    $self->{"store"}->save($self->{"id"}, $self->{"data"},
+        core::time() + $self->{"ttl"}, $self->{"owner"});
+    $self->{"dirty"} = 0;
+
+    # now and then, drop what has expired
+    $commits = $commits + 1;
+    $self->{"store"}->sweep() if $commits % 200 == 1;
+}
+
+# What the response must do with the cookie: "set", "clear" or "". Asked
+# once: the answer is "" afterwards.
+func take_cookie_action(scalar $self) str {
+    my str $action = $self->{"cookie"};
+    $self->{"cookie"} = "";
+    return $action;
+}

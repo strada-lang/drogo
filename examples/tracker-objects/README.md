@@ -12,7 +12,7 @@ nothing but Drogo, and a change in one does not reach the other.
 ```
 make run        # builds, creates the sandbox, serves http://127.0.0.1:8091/
 make reset      # put the sample data back
-make check      # 77 curl checks, on HTTP::Server and under Cannoli
+make check      # 88 curl checks, on HTTP::Server and under Cannoli
 ```
 
 There is almost no Makefile: it names the application and includes
@@ -91,10 +91,19 @@ them again, 10 s each time.
 
 - **Passwords** are stored as crypt(3) hashes (SHA-512, salted), made and
   checked by Strada's `crypt` module. The password itself is never stored.
-- **Signing in** makes a session: 48 random hex digits in the `sessions`
-  table, sent as the cookie `tracker_session` (HttpOnly, SameSite=Lax,
-  seven days). `Tracker::init` looks the token up on every request.
-  Signing out deletes the session, so a copied cookie stops working.
+- **Sessions are Drogo's** (`session => { store => ... }` on the `use
+  Drogo::Dispatch` line). The store is `Drogo::Session::DBI` on the same
+  SQLite connection as the accounts, so the rows are in that database's
+  `drogo_sessions` table, with the account's name in the `owner` column.
+  The browser holds only the id: the cookie `drogo_session` (48 random
+  hex digits, HttpOnly, SameSite=Lax, seven days).
+- **Signing in** gives the session a new id and marks it as the
+  account's; `Tracker::init` reads the owner on every request. Signing
+  out ends the session, so a copied cookie stops working. A visitor who
+  is not signed in has no session at all.
+- **Every form carries a token** (`csrf => 1`): a POST without this
+  browser's token is answered 403 before any action runs. The API takes
+  it as the `X-CSRF-Token` header.
 - **`/register`** creates an account, **`/account`** changes one's own
   password (which signs out the account's other sessions).
 - **`/admin/users/`** is for admins: list, create, make admin or user, set
@@ -103,9 +112,11 @@ them again, 10 s each time.
   works the same under Cannoli's worker processes and in the single
   `HTTP::Server` process. It needs SQLite support in Strada (`./configure`
   finds `libsqlite3-dev`) and libcrypt.
-- Not there, because this is a sandbox: protection against forged form
-  posts beyond SameSite, a limit on sign-in attempts, the `secure` cookie
-  flag (it is served over plain HTTP).
+- Not there, because this is a sandbox: a limit on sign-in attempts, the
+  `secure` cookie flag (it is served over plain HTTP).
+- `./build/tracker_http --routes` lists every path and what answers it;
+  `TRACKER_DEBUG=1 make run` explains exceptions and missing pages in the
+  browser.
 
 ## The classes
 
@@ -119,7 +130,7 @@ Tracker::Page                 layout, escaping, user, fields, redirect   (plain 
     Tracker::Admin            /admin/  /admin/reset  /admin/boom
       Tracker::Admin::users   /admin/users/  /admin/users/create  /admin/users/NAME/role ...
 Tracker::Store                the JSON file (not a page class)
-Tracker::Users                accounts and sessions in SQLite (not a page class)
+Tracker::Users                accounts in SQLite, and the session store (not a page class)
 public/tracker.css            served by Drogo at /static/tracker.css
 ```
 
@@ -127,7 +138,7 @@ What each one shows:
 
 - **`Tracker`** has the one `use Drogo::Dispatch (...)` line of the
   application, and the hooks every request runs through: `init` (finds
-  the signed-in user from the session cookie), `cleanup` (writes a log
+  the signed-in user from the session), `cleanup` (writes a log
   line), `error`, `bad_dispatch`. The same line has `static => { "static"
   => "public" }`, which makes Drogo serve the style sheet.
   Its subclasses are dispatch classes because they extend it; their
