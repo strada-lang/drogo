@@ -1,0 +1,653 @@
+# gelato - make, run and look into Gelato applications.
+#
+#   gelato new NAME          a new project
+#   gelato sandbox           build it, serve it, rebuild when a file changes
+#   gelato help              everything else
+#
+# The building is gelato.mk's; this program finds it, starts make and
+# keeps the server going. Paths and names given by the user are passed to
+# programs as arguments or quoted (quote()), never pasted into a command.
+
+use Gelato;
+
+package main;
+
+# ------------------------------------------------------------ small things
+
+func fail(str $message) void {
+    print(STDERR, "gelato: " . $message . "\n");
+    exit(1);
+}
+
+func quote(str $text) str {
+    my str $t = $text;
+    $t =~ s/'/'\\''/g;
+    return "'" . $t . "'";
+}
+
+func dirname(str $path) str {
+    my int $slash = rindex($path, "/");
+    return "." if $slash < 0;
+    return "/" if $slash == 0;
+    return substr($path, 0, $slash);
+}
+
+func is_file(str $path) int { return (-f $path) ? 1 : 0; }
+func is_dir(str $path) int { return (-d $path) ? 1 : 0; }
+
+func make_dirs(str $path) void {
+    return if ($path eq "" || is_dir($path));
+    make_dirs(dirname($path));
+    core::mkdir($path, 493);
+    fail("cannot make the directory " . $path) unless is_dir($path);
+}
+
+func write_file(str $path, str $text) void {
+    make_dirs(dirname($path));
+    fail("cannot write " . $path) unless core::spew($path, $text);
+}
+
+# The files under $dir, as paths below it, sorted.
+func files_under(str $dir, str $below = "") array {
+    my array @found = ();
+    my str $here = $below eq "" ? $dir : $dir . "/" . $below;
+    foreach my str $name (sort(core::readdir($here))) {
+        next if ($name eq "." || $name eq "..");
+        my str $rel = $below eq "" ? $name : $below . "/" . $name;
+        if (is_dir($dir . "/" . $rel)) {
+            foreach my str $f (files_under($dir, $rel)) { push(@found, $f); }
+        } else {
+            push(@found, $rel);
+        }
+    }
+    return @found;
+}
+
+# The first program of that name on the PATH, or "".
+func on_path(str $name) str {
+    if (index($name, "/") >= 0) {
+        return core::is_executable($name) ? $name : "";
+    }
+    foreach my str $dir (split(":", "" . (core::getenv("PATH") // ""))) {
+        next if $dir eq "";
+        my str $file = $dir . "/" . $name;
+        return $file if (is_file($file) && core::is_executable($file));
+    }
+    return "";
+}
+
+# ------------------------------------------------- where Gelato's files are
+
+our str $home_dir = "";
+
+# The directory with gelato.mk, mk/ and templates/: $GELATO_HOME, or found
+# from this program's own place (PREFIX/bin -> PREFIX/share/gelato, or
+# build/ of a checkout), or the directory it was configured for, which the
+# Makefile writes in place of the word between the @ signs.
+func home() str {
+    return $home_dir if $home_dir ne "";
+
+    my array @places = ();
+    my scalar $env = core::getenv("GELATO_HOME");
+    push(@places, "" . $env) if (defined($env) && $env ne "");
+
+    my str $self = "" . (core::readlink("/proc/self/exe") // "");
+    if ($self eq "") {
+        $self = on_path("" . $ARGV0);
+        $self = "" . core::realpath($self) if $self ne "";
+    }
+    if ($self ne "") {
+        my str $dir = dirname($self);
+        push(@places, dirname($dir) . "/share/gelato", dirname($dir));
+    }
+    push(@places, "@DATADIR@");
+
+    foreach my str $place (@places) {
+        if (is_file($place . "/gelato.mk") && is_dir($place . "/templates")) {
+            $home_dir = $place;
+            return $home_dir;
+        }
+    }
+    fail("gelato.mk was not found (looked in " . join(", ", @places) . "); set GELATO_HOME");
+    return "";
+}
+
+our str $ARGV0 = "";
+our int $stopping = 0;      # asked to end: a signal, or Ctrl-C during a build
+
+# The make command line for the project in the current directory: its own
+# Makefile when it includes gelato.mk (or has the targets), else gelato.mk.
+func make_command(array @words) str {
+    my str $make = "" . (core::getenv("MAKE") // "make");
+    $make = "gmake" if (on_path("gmake") ne "" && !defined(core::getenv("MAKE")));
+
+    core::setenv("GELATO", home()) unless defined(core::getenv("GELATO"));
+
+    my str $command = quote($make) . " --no-print-directory";
+    if (!is_file("Makefile") && !is_file("makefile") && !is_file("GNUmakefile")) {
+        $command .= " -f " . quote(home() . "/gelato.mk") . " " . quote("GELATO=" . home());
+    }
+    foreach my str $word (@words) {
+        $command .= " " . quote($word);
+    }
+    return $command;
+}
+
+func run_make(array @words) int {
+    my int $status = core::system(make_command(@words));
+    # While it waits, this process does not see Ctrl-C (system(3) ignores
+    # it): make does, and its end says so.
+    my int $code = ($status >> 8) & 255;
+    $stopping = 1 if (($status & 127) != 0 || $code == 130 || $code == 143);
+    return $status == 0 ? 0 : 1;
+}
+
+func need_project() void {
+    return if (is_file("app_cannoli.strada") || is_file("app_http.strada"));
+    fail("this is not a Gelato project (no app_cannoli.strada or app_http.strada here)."
+        . "\n        `gelato new NAME` makes one.");
+}
+
+# The root class: the one an entry file hands requests to.
+func root_class() str {
+    foreach my str $file ("app_cannoli.strada", "app_http.strada") {
+        next unless is_file($file);
+        foreach my str $line (split("\n", core::slurp($file))) {
+            next if $line =~ /^\s*#/;
+            return "" . $1 if $line =~ /(?:dispatch|mount)\(\$\w+,\s*"([A-Za-z0-9_:]+)"\)/;
+        }
+    }
+    fail("no entry file names a root class (dispatch(\$c, \"Class\") in app_cannoli.strada)");
+    return "";
+}
+
+func class_file(str $class) str {
+    my str $path = $class;
+    $path =~ s/::/\//g;
+    return "lib/" . $path . ".strada";
+}
+
+# --------------------------------------------------------------- gelato new
+
+func class_name(str $name) str {
+    my str $class = "";
+    foreach my str $part (split("-", $name)) {
+        next if $part eq "";
+        $class .= uc(substr($part, 0, 1)) . substr($part, 1);
+    }
+    return $class;
+}
+
+# Is there a module of that name already, which `use NAME;` might find?
+func library_module(str $class) str {
+    my str $first = $class;
+    $first =~ s/::.*$//;
+
+    my array @dirs = (home() . "/lib");
+    my str $strada = on_path("" . (core::getenv("STRADA") // "strada"));
+    if ($strada ne "") {
+        my str $dir = dirname("" . core::realpath($strada));
+        push(@dirs, dirname($dir) . "/lib/strada/lib", $dir . "/lib");
+    }
+    foreach my str $dir (@dirs) {
+        my str $file = $dir . "/" . $first . ".strada";
+        return $file if is_file($file);
+    }
+    return "";
+}
+
+func cmd_new(array @args) int {
+    my str $name = "";
+    my str $class = "";
+    my str $template = "basic";
+
+    while (scalar(@args)) {
+        my str $arg = "" . shift(@args);
+        if ($arg eq "--minimal") { $template = "minimal"; }
+        elsif ($arg eq "--accounts") { $template = "accounts"; }
+        elsif ($arg eq "--class") { $class = "" . (shift(@args) // ""); }
+        elsif (substr($arg, 0, 1) eq "-") { fail("new: unknown option " . $arg); }
+        elsif ($name eq "") { $name = $arg; }
+        else { fail("new takes one name"); }
+    }
+    fail("which name? gelato new NAME [--minimal | --accounts] [--class Class]") if $name eq "";
+
+    my str $dir = $name;
+    $dir =~ s/\/+$//;
+    $name = $dir;
+    $name =~ s/^.*\///;
+    fail("a project's name is letters, digits, _ and -, and starts with a letter: " . $name)
+        unless $name =~ /^[A-Za-z][A-Za-z0-9_-]*$/;
+
+    $class = class_name($name) if $class eq "";
+    fail("not a class name: " . $class) unless $class =~ /^[A-Z][A-Za-z0-9_]*(::[A-Za-z][A-Za-z0-9_]*)*$/;
+
+    my str $taken = library_module($class);
+    fail("the class " . $class . " would hide the library module " . $taken
+        . "\n        Give another: gelato new " . $name . " --class " . $class . "App") if $taken ne "";
+
+    if (-e $dir) {
+        fail($dir . " is there already") unless is_dir($dir);
+        foreach my str $have (core::readdir($dir)) {
+            fail($dir . " is not empty") unless ($have eq "." || $have eq "..");
+        }
+    }
+
+    my str $path = $class;
+    $path =~ s/::/\//g;
+    my str $env = uc($name);
+    $env =~ s/-/_/g;
+
+    # accounts is laid over basic
+    my array @layers = ($template);
+    @layers = ("basic", "accounts") if $template eq "accounts";
+
+    my hash %made = ();
+    foreach my str $layer (@layers) {
+        my str $from = home() . "/templates/" . $layer;
+        fail("no template " . $from) unless is_dir($from);
+        foreach my str $file (files_under($from)) {
+            my str $text = core::slurp($from . "/" . $file);
+            $text =~ s/\@CLASS\@/$class/g;
+            $text =~ s/\@NAME\@/$name/g;
+            $text =~ s/\@PATH\@/$path/g;
+            $text =~ s/\@ENV\@/$env/g;
+
+            my str $to = $file;
+            $to =~ s/^lib\/ROOT/lib\/$path/;
+            write_file($dir . "/" . $to, $text);
+            $made{$to} = 1;
+        }
+    }
+
+    say($dir . "/");
+    foreach my str $file (sort(keys(%made))) { say("  " . $file); }
+    say("");
+    say("  cd " . $dir . " && gelato sandbox");
+    return 0;
+}
+
+# --------------------------------------------------------------- gelato add
+
+func has_page_method(str $root) int {
+    my str $file = class_file($root);
+    return 0 unless is_file($file);
+    return core::slurp($file) =~ /func page\(scalar \$self, str \$title, str \$body\)/ ? 1 : 0;
+}
+
+# Name $class in its parent's file: after the parent's own `use Parent::...`
+# lines, or after its `use Gelato::Dispatch ...;`, or after `extends`.
+# Returns 0 when there is no such place.
+func add_use_line(str $file, str $parent, str $class) int {
+    my array @lines = split("\n", core::slurp($file));
+    my int $at = -1;
+    my int $n = scalar(@lines);
+    my int $i = 0;
+    my str $want = "use " . $class . ";";
+
+    while ($i < $n) {
+        my str $line = "" . $lines[$i];
+        return 1 if $line eq $want;
+        if ($line =~ /^use Gelato::Dispatch\b/) {
+            while ($i < $n - 1 && !("" . $lines[$i] =~ /;\s*(#.*)?$/)) { $i = $i + 1; }
+            $at = $i;
+        } elsif (index($line, "extends ") == 0 && $at < 0) {
+            $at = $i;
+        } elsif ($at >= 0 && index($line, "use " . $parent . "::") == 0) {
+            $at = $i;
+        }
+        last if $line =~ /^func /;
+        $i = $i + 1;
+    }
+    return 0 if $at < 0;
+
+    my array @out = ();
+    $i = 0;
+    while ($i < $n) {
+        push(@out, $lines[$i]);
+        if ($i == $at) {
+            push(@out, "") unless index("" . $lines[$i], "use " . $parent . "::") == 0;
+            push(@out, $want);
+        }
+        $i = $i + 1;
+    }
+    write_file($file, join("\n", @out) . "\n");
+    return 1;
+}
+
+func cmd_add(array @args) int {
+    need_project();
+    fail("which path? gelato add cart   (or cart/items)") unless scalar(@args) == 1;
+
+    my str $path = "" . $args[0];
+    $path =~ s/^\/+//;
+    $path =~ s/\/+$//;
+    fail("a path here is names of letters, digits and _, with / between: " . $path)
+        unless $path =~ /^[A-Za-z_][A-Za-z0-9_]*(\/[A-Za-z_][A-Za-z0-9_]*)*$/;
+
+    my str $root = root_class();
+    fail("the root class has no file " . class_file($root)) unless is_file(class_file($root));
+    my str $whole = $path;
+    $whole =~ s/\//::/g;
+    fail(class_file($root . "::" . $whole) . " is there already") if is_file(class_file($root . "::" . $whole));
+
+    # /cart/items/ is found through Shop::cart, so a class that is missing
+    # on the way is made too
+    my str $parent = $root;
+    my str $below = "";
+    foreach my str $name (split("/", $path)) {
+        $below = $below eq "" ? $name : $below . "/" . $name;
+        my str $class = $parent . "::" . $name;
+        add_class($root, $parent, $class, $below) unless is_file(class_file($class));
+        $parent = $class;
+    }
+    return 0;
+}
+
+func add_class(str $root, str $parent, str $class, str $path) void {
+    my str $file = class_file($class);
+    my str $title = $path;
+    $title =~ s/^.*\///;
+    $title = uc(substr($title, 0, 1)) . substr($title, 1);
+
+    my str $body = has_page_method($root)
+        ? "    \$self->page(\"" . $title . "\", \"<p>/" . $path . "/</p>\");\n"
+        : "    \$self->r()->print(\"<h1>" . $title . "</h1>\\n\");\n";
+
+    write_file($file, "package " . $class . ";\n\n# /" . $path . "/...\n\nuse " . $parent . ";\nextends "
+        . $parent . ";\n\n# /" . $path . "/\nfunc home(scalar \$self) :Index {\n" . $body . "}\n");
+    say("made " . $file . "   (" . $class . ", /" . $path . "/)");
+
+    if (add_use_line(class_file($parent), $parent, $class)) {
+        say("added `use " . $class . ";` to " . class_file($parent));
+    } else {
+        say("now add this line to " . class_file($parent) . ", after `use Gelato::Dispatch`:");
+        say("  use " . $class . ";");
+    }
+}
+
+# ----------------------------------------------------------- gelato sandbox
+
+our int $server_pid = 0;
+
+# The sources of the project, with their times and sizes, as one string:
+# another string means something changed.
+func snapshot() str {
+    my str $all = "";
+    my array @files = ();
+    foreach my str $name (core::readdir(".")) {
+        push(@files, $name) if ($name =~ /\.strada$/ || $name =~ /^(GNUm|M|m)akefile$/);
+    }
+    if (is_dir("lib")) {
+        foreach my str $name (files_under("lib")) {
+            push(@files, "lib/" . $name) if $name =~ /\.strada$/;
+        }
+    }
+    foreach my str $name (sort(@files)) {
+        my scalar $st = core::stat($name);
+        next unless defined($st);              # gone since it was listed
+        $all .= $name . " " . ($st->{"mtime_ns"} // $st->{"mtime"}) . " " . $st->{"size"} . "\n";
+    }
+    return $all;
+}
+
+# make run, in a process group of its own, so that all of it can be stopped.
+func start_server(array @words) void {
+    my str $command = make_command("run", @words);
+    my int $pid = core::fork();
+    fail("cannot start a process") if $pid < 0;
+    if ($pid == 0) {
+        core::setpgid(0, 0);
+        core::signal("INT", "DEFAULT");
+        core::signal("TERM", "DEFAULT");
+        core::signal("HUP", "DEFAULT");
+        core::exec("exec " . $command);
+        exit(127);
+    }
+    core::setpgid($pid, $pid);
+    $server_pid = $pid;
+}
+
+# Has the server ended by itself? (Reaps it.)
+func server_ended() int {
+    return 1 if $server_pid == 0;
+    my scalar $status = core::waitpid($server_pid, 1);
+    return 0 unless defined($status);
+    $server_pid = 0;
+    return 1;
+}
+
+func stop_server() void {
+    return if $server_pid == 0;
+    my int $group = $server_pid;
+
+    core::killpg($group, 15);
+    my int $i = 0;
+    while ($i < 60) {
+        server_ended();
+        last if core::killpg($group, 0) != 0;       # nobody left in it
+        core::usleep(50000);
+        $i = $i + 1;
+    }
+    core::killpg($group, 9) if $i >= 60;
+    core::waitpid($server_pid, 0) if $server_pid != 0;
+    $server_pid = 0;
+}
+
+func cmd_sandbox(array @args) int {
+    my int $watch = 1;
+    my int $debug = 0;
+    my str $dir = "";
+    my array @words = ();
+
+    while (scalar(@args)) {
+        my str $arg = "" . shift(@args);
+        if ($arg eq "--port" || $arg eq "-p") {
+            my str $port = "" . (shift(@args) // "");
+            fail("not a port: " . $port) unless ($port =~ /^\d{1,5}$/ && int($port) > 0 && int($port) < 65536);
+            push(@words, "PORT=" . $port);
+        } elsif ($arg eq "--host" || $arg eq "-h") {
+            my str $host = "" . (shift(@args) // "");
+            fail("not an address: " . $host) unless $host =~ /^[A-Za-z0-9.:_-]+$/;
+            push(@words, "HOST=" . $host);
+        } elsif ($arg eq "--server") {
+            my str $server = "" . (shift(@args) // "");
+            fail("--server is cannoli or http") unless ($server eq "cannoli" || $server eq "http");
+            push(@words, "SERVER=" . $server);
+        } elsif ($arg eq "--debug") { $debug = 1; }
+        elsif ($arg eq "--no-watch") { $watch = 0; }
+        elsif (substr($arg, 0, 1) eq "-") { fail("sandbox: unknown option " . $arg); }
+        elsif ($dir eq "") { $dir = $arg; }
+        else { fail("sandbox takes one directory"); }
+    }
+    if ($dir ne "") {
+        fail("no directory " . $dir) unless is_dir($dir);
+        core::chdir($dir);
+    }
+    need_project();
+    home();
+
+    if ($debug) {
+        core::setenv("GELATO_DEBUG", "1");
+        say("debug: errors are explained in the browser, to anyone who can reach the port");
+    }
+
+    core::signal("INT",  func (scalar $sig) { $stopping = 1; });
+    core::signal("TERM", func (scalar $sig) { $stopping = 1; });
+    core::signal("HUP",  func (scalar $sig) { $stopping = 1; });
+
+    my str $seen = snapshot();
+    my int $built = run_make("all") == 0 ? 1 : 0;
+    return 130 if $stopping;
+    if (!$built && !$watch) { return 1; }
+
+    if ($built) {
+        start_server(@words);
+    } else {
+        say("gelato: it does not build yet; waiting for a change");
+    }
+
+    my int $began = core::time();
+    my int $running = $built;
+    my int $first = $built;
+
+    while (!$stopping) {
+        core::usleep(400000);
+
+        if ($running && server_ended()) {
+            $running = 0;
+            last if $stopping;
+            # at the first start, or with nothing to wait for: give up (the
+            # port is taken, usually, and the server has said so)
+            if (!$watch || ($first && core::time() - $began < 5)) {
+                print(STDERR, "gelato: the server ended\n");
+                return 1;
+            }
+            say("gelato: the server ended; waiting for a change");
+        }
+        next unless $watch;
+
+        my str $now = snapshot();
+        next if $now eq $seen;
+
+        # an editor may write several files: wait until it is quiet
+        while ($now ne $seen && !$stopping) {
+            $seen = $now;
+            core::usleep(150000);
+            $now = snapshot();
+        }
+        last if $stopping;
+
+        say("gelato: changed; building");
+        if (run_make("all") != 0) {
+            say($running ? "gelato: it does not build; the old one keeps running"
+                : "gelato: it does not build; waiting for a change") unless $stopping;
+            next;
+        }
+        last if $stopping;
+        stop_server();
+        start_server(@words);
+        $running = 1;
+        $first = 0;
+    }
+
+    stop_server();
+    return 0;
+}
+
+# ------------------------------------------------------------- the others
+
+func cmd_console(str $what, array @args) int {
+    need_project();
+    # what make says goes to stderr: the answer is the output
+    return 1 if core::system(make_command("console") . " >&2") != 0;
+
+    my str $program = "./" . (core::getenv("BUILD") // "build") . "/console";
+    my array @argv = ($program, $what);
+    foreach my str $arg (@args) { push(@argv, $arg); }
+    return core::system_argv($program, \@argv);
+}
+
+func cmd_doctor() int {
+    my int $bad = 0;
+    my hash %info = ();
+    my str $out = "" . core::qx(quote("" . (core::getenv("MAKE") // "make")) . " -s -f " . quote(home() . "/gelato.mk")
+        . " " . quote("GELATO=" . home()) . " gelato-info 2>/dev/null");
+    foreach my str $line (split("\n", $out)) {
+        my int $eq = index($line, "=");
+        $info{substr($line, 0, $eq)} = substr($line, $eq + 1) if $eq > 0;
+    }
+
+    say("gelato     " . Gelato::VERSION() . ", files in " . home());
+
+    my str $strada = "" . ($info{"strada"} // "");
+    if ($strada eq "") {
+        say("strada     NOT FOUND: put it on the PATH, or set STRADA");
+        $bad = 1;
+    } else {
+        say("strada     " . $strada);
+    }
+
+    if (("" . ($info{"installed"} // "")) eq "") {
+        say("objects    of a checkout, built when an application needs them: " . ($info{"objects"} // ""));
+    } elsif (("" . ($info{"usable"} // "")) eq "yes") {
+        say("objects    installed, up to date: " . $info{"installed"});
+    } else {
+        say("objects    installed in " . $info{"installed"} . ", but not usable: made by another");
+        say("           Strada than this one, or Strada was installed again since. Until then");
+        say("           each application compiles its own copy, once. `make && make install`");
+        say("           in Gelato's source directory brings them up to date.");
+    }
+
+    my str $cannoli = "" . ($info{"cannoli"} // "");
+    if ($cannoli eq "") {
+        say("cannoli    not found (PATH, or set CANNOLI): sandboxes use HTTP::Server");
+    } elsif (("" . ($info{"cannoli_ok"} // "")) eq "yes") {
+        say("cannoli    " . $cannoli);
+    } else {
+        say("cannoli    " . $cannoli . " cannot load an application made of module objects");
+        say("           (built before 2026-12-24?): sandboxes use HTTP::Server");
+    }
+
+    my str $config = "";
+    if ($strada ne "") {
+        my str $bin = dirname("" . core::realpath($strada));
+        foreach my str $place (dirname($bin) . "/lib/strada/config.sh", $bin . "/config.sh") {
+            $config = core::slurp($place) if ($config eq "" && is_file($place));
+        }
+    }
+    say("sqlite     " . ($config =~ /STRADA_HAVE_SQLITE=1/ ? "yes"
+        : "Strada was built without it: `gelato new --accounts` needs it"));
+
+    if (is_file("app_cannoli.strada") || is_file("app_http.strada")) {
+        say("project    here, root class " . root_class());
+    }
+    return $bad;
+}
+
+func usage() str {
+    return "gelato - make, run and look into Gelato web applications\n\n"
+        . "  gelato new NAME [--minimal | --accounts] [--class Class]\n"
+        . "        a new project in the directory NAME. --accounts: with registering,\n"
+        . "        signing in and a members' area (SQLite)\n"
+        . "  gelato add PATH           a class for /PATH/ (cart, cart/items)\n\n"
+        . "  gelato sandbox [DIR] [--port N] [--host ADDRESS] [--server cannoli|http]\n"
+        . "                 [--debug] [--no-watch]\n"
+        . "        build and serve; when a source changes, build and start again.\n"
+        . "        Cannoli when there is one, else the program's own server.\n"
+        . "        It listens on every address; --host 127.0.0.1 keeps it on this\n"
+        . "        machine. --debug explains errors in the browser.\n"
+        . "  gelato build              build/NAME.so and build/NAME_http\n"
+        . "  gelato test               build and run t/*.strada\n"
+        . "  gelato routes             every path and what answers it\n"
+        . "  gelato request [-i] [-H 'Name: value'] [METHOD] PATH [name=value ...]\n"
+        . "        run one request in memory and print the answer (-i: headers too)\n"
+        . "  gelato clean              remove build/\n\n"
+        . "  gelato doctor             what is installed, and whether it fits together\n"
+        . "  gelato home               where gelato.mk is (for Makefiles)\n"
+        . "  gelato version\n\n"
+        . "Environment: STRADA, CANNOLI, MAKE, GELATO_HOME\n";
+}
+
+func main(int $argc, array @argv) int {
+    my array @args = @argv;
+    $ARGV0 = "" . shift(@args);
+    my str $what = scalar(@args) ? "" . shift(@args) : "help";
+
+    if ($what eq "new")     { return cmd_new(@args); }
+    if ($what eq "add")     { return cmd_add(@args); }
+    if ($what eq "sandbox") { return cmd_sandbox(@args); }
+    if ($what eq "routes" || $what eq "request") { return cmd_console($what, @args); }
+    if ($what eq "doctor")  { return cmd_doctor(); }
+    if ($what eq "home")    { say(home()); return 0; }
+    if ($what eq "version" || $what eq "--version") { say("gelato " . Gelato::VERSION()); return 0; }
+    if ($what eq "help" || $what eq "--help" || $what eq "-h") { print(usage()); return 0; }
+
+    if ($what eq "build" || $what eq "test" || $what eq "clean") {
+        need_project();
+        return run_make($what eq "build" ? "all" : $what, @args);
+    }
+
+    print(STDERR, "gelato: no command " . $what . "\n\n" . usage());
+    return 2;
+}

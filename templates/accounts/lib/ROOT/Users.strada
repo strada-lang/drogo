@@ -1,0 +1,99 @@
+package @CLASS@::Users;
+
+# Accounts, in an SQLite database, and Gelato's sessions in the same one.
+#
+#   users            name (key), pass (crypt(3) hash, never the password),
+#                    created
+#   gelato_sessions  Gelato::Session::DBI's table; owner is the account
+#
+# The file is $@ENV@_DB, or var/@NAME@.db. Every server process opens its
+# own connection, on first use: one must not cross a fork.
+
+use DBI;
+use crypt;
+use Gelato::Session::DBI;
+
+our scalar $dbh = undef;
+our int $dbh_pid = 0;
+our scalar $store = undef;
+
+func path() str {
+    my scalar $env = core::getenv("@ENV@_DB");
+    return "" . $env if (defined($env) && $env ne "");
+    return "var/@NAME@.db";
+}
+
+func db() scalar {
+    my int $pid = core::getpid();
+    return $dbh if (defined($dbh) && $dbh_pid == $pid);
+
+    my str $where = @CLASS@::Users::path();
+    my int $slash = rindex($where, "/");
+    if ($slash > 0) {
+        my str $dir = substr($where, 0, $slash);
+        core::mkdir($dir, 448) unless -d $dir;
+    }
+
+    my scalar $conn = DBI::connect("dbi:SQLite:dbname=" . $where, "", "");
+    die("cannot open the user database " . $where . "\n") unless defined($conn);
+
+    # wait for another process's write instead of failing
+    DBI::do_sql($conn, "PRAGMA busy_timeout = 5000");
+    DBI::do_sql($conn, "CREATE TABLE IF NOT EXISTS users ("
+        . "name TEXT PRIMARY KEY, pass TEXT NOT NULL, created INTEGER NOT NULL)");
+
+    $dbh     = $conn;
+    $dbh_pid = $pid;
+    return $dbh;
+}
+
+func sessions() scalar {
+    unless (defined($store)) {
+        $store = Gelato::Session::DBI->new("connect" => func () { return @CLASS@::Users::db(); });
+    }
+    return $store;
+}
+
+# "" when the name and password are acceptable, else what is wrong.
+func problem(str $name, str $password) str {
+    return "A name is 2 to 20 of the characters a-z, 0-9 and _."
+        unless $name =~ /^[a-z0-9_]{2,20}$/;
+    return "A password has at least 8 characters." if length($password) < 8;
+    return "A password has at most 200 characters." if length($password) > 200;
+    return "";
+}
+
+# Returns 1, or 0 when the name is taken.
+func create(str $name, str $password) int {
+    return DBI::exec(@CLASS@::Users::db(),
+        "INSERT OR IGNORE INTO users (name, pass, created) VALUES (?, ?, ?)",
+        [$name, crypt::hash_password($password), core::time()]) > 0 ? 1 : 0;
+}
+
+func exists_account(str $name) int {
+    return int(DBI::selectcol(@CLASS@::Users::db(), "SELECT COUNT(*) FROM users WHERE name = ?", [$name]));
+}
+
+func count() int {
+    return int(DBI::selectcol(@CLASS@::Users::db(), "SELECT COUNT(*) FROM users", []));
+}
+
+# Is the password right? An unknown name costs a hash as well, so the
+# answer takes as long either way.
+func check(str $name, str $password) int {
+    my scalar $row = DBI::selectrow_hashref(@CLASS@::Users::db(),
+        "SELECT pass FROM users WHERE name = ?", [$name]);
+
+    unless (defined($row)) {
+        crypt::hash_password($password);
+        return 0;
+    }
+    return crypt::verify($password, "" . $row->{"pass"}) ? 1 : 0;
+}
+
+# A new password ends every session of the account.
+func set_password(str $name, str $password) void {
+    DBI::exec(@CLASS@::Users::db(), "UPDATE users SET pass = ? WHERE name = ?",
+        [crypt::hash_password($password), $name]);
+    @CLASS@::Users::sessions()->remove_owned($name);
+}

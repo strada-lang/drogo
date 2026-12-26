@@ -1,0 +1,174 @@
+package @CLASS@;
+
+# The root class: "/" and the pages directly under it, and what every page
+# class below inherits (the layout, the error pages).
+
+use Gelato;
+use @CLASS@::Users;
+
+# Above the `use` lines of the classes below: they extend this one, and it
+# has to be a dispatch class by then.
+#   auto_redirect  /hello -> /hello/
+#   static         /static/... is the files of public/
+#   csrf           a POST must carry this browser's form token: put
+#                  $self->r()->csrf_field() into every form
+#   session        $self->r()->session(): data kept for one browser; here
+#                  also who is signed in. Kept in the accounts' database
+#   debug          with GELATO_DEBUG=1 (`gelato sandbox --debug`),
+#                  exceptions and missing pages are explained in the browser
+use Gelato::Dispatch (
+    auto_redirect => 1,
+    static        => { "static" => "public" },
+    csrf          => 1,
+    session       => { store => \&@CLASS@::Users::sessions },
+    debug         => (core::getenv("GELATO_DEBUG") ? 1 : 0)
+);
+
+use @CLASS@::hello;
+use @CLASS@::members;
+
+# ---------------------------------------------------------------- pages
+
+# /
+func home(scalar $self) :Index {
+    $self->page("Welcome",
+        "<p>This is @NAME@. The page is <code>home</code> in <code>lib/@PATH@.strada</code>.</p>"
+        . "<p><a href=\"/members/\">/members/</a> is only for those who are signed in: "
+        . "<code>lib/@PATH@/members.strada</code>.</p>");
+}
+
+func account_form(scalar $self, str $action, str $button, str $name) str {
+    return "<form method=\"post\" action=\"" . $action . "\">" . $self->r()->csrf_field()
+        . "<input type=\"hidden\" name=\"next\" value=\"" . $self->h($self->return_to()) . "\">"
+        . "<p><label>Name<br><input name=\"user\" value=\"" . $self->h($name) . "\" autofocus></label></p>"
+        . "<p><label>Password<br><input type=\"password\" name=\"password\"></label></p>"
+        . "<p><button>" . $button . "</button></p></form>";
+}
+
+# Where to go after signing in: a path of this site, else "/".
+func return_to(scalar $self) str {
+    my str $next = $self->r()->field("next");
+    return "/" unless $next =~ /^\/[A-Za-z0-9_\/.-]*$/;
+    return "/" if index($next, "//") >= 0;
+    return $next;
+}
+
+# The password as it was typed (field() would trim it).
+func password(scalar $self, str $field) str {
+    my array @sent = $self->r()->param($field);
+    return scalar(@sent) ? "" . ($sent[0] // "") : "";
+}
+
+# The session gets a new id: one planted in the browser before is then
+# worth nothing.
+func sign_in(scalar $self, str $name) void {
+    my scalar $session = $self->r()->session();
+    $session->regenerate();
+    $session->owner($name);
+}
+
+# /login: GET shows the form, POST signs in.
+func login(scalar $self) :Action {
+    my str $name = lc($self->r()->field("user"));
+    my str $note = "";
+
+    if ($self->r()->is_post()) {
+        if (@CLASS@::Users::check($name, $self->password("password"))) {
+            $self->sign_in($name);
+            $self->r()->redirect($self->return_to());
+        }
+        $self->r()->status(401);
+        $note = "<p class=\"error\">Wrong name or password.</p>";
+    }
+
+    $self->page("Sign in", $note . $self->account_form("/login", "Sign in", $name)
+        . "<p>No account? <a href=\"/register\">Create one</a>.</p>");
+}
+
+# /register: GET shows the form, POST creates an account and signs it in.
+func register(scalar $self) :Action {
+    my str $name = lc($self->r()->field("user"));
+    my str $note = "";
+
+    if ($self->r()->is_post()) {
+        my str $password = $self->password("password");
+        my str $problem  = @CLASS@::Users::problem($name, $password);
+
+        if ($problem eq "" && !@CLASS@::Users::create($name, $password)) {
+            $problem = "The name " . $name . " is taken.";
+        }
+        if ($problem eq "") {
+            $self->sign_in($name);
+            $self->r()->redirect($self->return_to());
+        }
+        $self->r()->status(400);
+        $note = "<p class=\"error\">" . $self->h($problem) . "</p>";
+    }
+
+    $self->page("Create an account", $note . $self->account_form("/register", "Create", $name)
+        . "<p>Already have one? <a href=\"/login\">Sign in</a>.</p>");
+}
+
+# POST /logout
+func logout(scalar $self) :Action {
+    $self->r()->session()->destroy() if $self->r()->is_post();
+    $self->r()->redirect("/");
+}
+
+# ------------------------------------------------- for every page class
+
+# Before every action: who is signed in. The browser's session names its
+# owner; a session whose account is gone is ended.
+func init(scalar $self) {
+    my scalar $session = $self->r()->session();
+    return if $session->owner() eq "";
+
+    if (@CLASS@::Users::exists_account($session->owner())) {
+        $self->{"user"} = $session->owner();
+    } else {
+        $session->destroy();
+    }
+}
+
+# The signed-in user's name, or "".
+func user(scalar $self) str {
+    return "" . ($self->{"user"} // "");
+}
+
+# Text made safe to put into HTML.
+func h(scalar $self, scalar $text) str {
+    return $self->r()->escape_html($text);
+}
+
+# Print a whole page: the layout around $body, which is HTML.
+func page(scalar $self, str $title, str $body) void {
+    my str $who = $self->user() eq ""
+        ? "<a href=\"/login\">Sign in</a>"
+        : "<form method=\"post\" action=\"/logout\">" . $self->r()->csrf_field()
+            . $self->h($self->user()) . " <button>Sign out</button></form>";
+
+    $self->r()->print(
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">",
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+        "<title>", $self->h($title), " - @NAME@</title>",
+        "<link rel=\"stylesheet\" href=\"/static/style.css\"></head><body>\n",
+        "<nav><a href=\"/\">Home</a> <a href=\"/hello/\">Hello</a> ",
+        "<a href=\"/members/\">Members</a> ", $who, "</nav>\n",
+        "<h1>", $self->h($title), "</h1>\n",
+        $body,
+        "\n</body></html>\n"
+    );
+}
+
+# An action threw. The exception is in the server's log; visitors do not
+# get to see it.
+func error(scalar $self) {
+    $self->r()->status(500);
+    $self->page("Something broke", "<p>Sorry. The error has been logged.</p>");
+}
+
+# No page for the path.
+func bad_dispatch(scalar $self) {
+    $self->r()->status(404);
+    $self->page("No such page", "<p>Nothing is served at <code>" . $self->h($self->r()->uri()) . "</code>.</p>");
+}

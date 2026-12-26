@@ -1,0 +1,10 @@
+# @NAME@ as a Cannoli handler library:
+#   cannoli --library ./build/@NAME@.so -p 8080
+
+use Gelato;
+use Gelato::Server::Cannoli;
+use @CLASS@;
+
+func cannoli_dispatch(scalar $c) str {
+    return Gelato::Server::Cannoli::dispatch($c, "@CLASS@");
+}

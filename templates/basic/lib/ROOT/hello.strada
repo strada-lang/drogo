@@ -1,0 +1,19 @@
+package @CLASS@::hello;
+
+# /hello/... : the path names the class.
+
+use @CLASS@;
+extends @CLASS@;
+
+# /hello/
+func home(scalar $self) :Index {
+    $self->page("Hello", "<p>Try <a href=\"/hello/to/world\">/hello/to/world</a>.</p>");
+}
+
+# /hello/to/NAME
+func to(scalar $self) :ActionMatch {
+    my array @names = $self->r()->matches();
+    return $self->bad_dispatch() unless scalar(@names) == 1;
+
+    $self->page("Hello, " . $names[0], "<p><a href=\"/hello/\">Back</a></p>");
+}

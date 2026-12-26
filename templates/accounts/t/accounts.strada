@@ -1,0 +1,56 @@
+# Registering, signing in and out, and the members' pages.
+
+use Test;
+use Gelato;
+use @CLASS@;
+
+package main;
+
+our str $cookies = "";
+
+# A request of one browser: it keeps its session cookie and has a form token.
+func visit(str $method, str $path, str $body = "") scalar {
+    my str $token = "0123456789abcdef" x 2;
+    my scalar $r = @CLASS@->handler("uri" => $path, "request_method" => $method, "request_body" => $body,
+        "headers_in" => { "Cookie" => "gelato_csrf=" . $token . $cookies, "X-CSRF-Token" => $token });
+
+    my scalar $set = $r->{"headers_out"}->{"Set-Cookie"};
+    my array @all = ref($set) eq "ARRAY" ? @{$set} : ($set // "");
+    foreach my str $cookie (@all) {
+        $cookies = "; gelato_session=" . $1 if $cookie =~ /^gelato_session=([0-9a-f]*)/;
+    }
+    return $r;
+}
+
+func main() int {
+    my str $dir = core::mkdtemp("/tmp/@NAME@-test-XXXXXX");
+    core::setenv("@ENV@_DB", $dir . "/test.db");
+
+    my scalar $r = visit("GET", "/members/");
+    Test::is("" . $r->{"headers_out"}->{"Location"}, "/login?next=/members/", "a visitor is sent to sign in");
+
+    $r = visit("POST", "/register", "user=ada&password=short");
+    Test::is_num($r->{"status"}, 400, "a short password is refused");
+    $r = visit("POST", "/register", "user=ada&password=correct+horse&next=/members/");
+    Test::is("" . $r->{"headers_out"}->{"Location"}, "/members/", "registering signs in and goes on");
+    $r = visit("GET", "/members/");
+    Test::like($r->{"output"}, "Signed in as <b>ada</b>", "the members' page");
+
+    visit("POST", "/logout");
+    $r = visit("GET", "/members/");
+    Test::is_num($r->{"status"}, 303, "signed out");
+
+    $r = visit("POST", "/login", "user=ada&password=wrong+horse");
+    Test::is_num($r->{"status"}, 401, "a wrong password");
+    $r = visit("POST", "/login", "user=ada&password=correct+horse&next=//evil.example/");
+    Test::is("" . $r->{"headers_out"}->{"Location"}, "/", "signing in, and never to another site");
+
+    $r = visit("POST", "/members/password", "current=correct+horse&new=battery+staple");
+    Test::like($r->{"output"}, "<h1>Changed</h1>", "the password is changed");
+    $r = visit("GET", "/members/");
+    Test::is_num($r->{"status"}, 200, "still signed in here");
+
+    core::unlink($dir . "/test.db");
+    core::rmdir($dir);
+    return Test::done_testing();
+}

@@ -35,13 +35,64 @@ objects (`strada -M`), so that a changed page recompiles alone. The two
 are separate projects, each with its own copy of the sources; they share
 only Gelato.
 
+## Installing
+
+```
+./configure          # optional: --prefix, --with-strada, ... (--help)
+make                 # the modules as objects, and the gelato program
+sudo make install    # sudo only if the prefix needs it
+```
+
+Three things are installed, by default under the prefix Strada is in:
+
+| | |
+|---|---|
+| `lib/strada/lib/Gelato*` | the modules and their objects, beside Strada's own libraries: `use Gelato;` works in any program without `-L`, and is not compiled again |
+| `bin/gelato` | the command below |
+| `share/gelato` | `gelato.mk` and the project templates |
+
+`make install` only copies; it refuses when `make` has not been run or was
+run with another Strada. Strada does not use an object that is older than
+the compiler, so after installing Strada again, run `make && make install`
+here again. Until then everything still works, only slower: `gelato
+doctor` says so. `DESTDIR` and `make uninstall` do what they usually do.
+
+## The `gelato` command
+
+```
+gelato new shop             # a project: pages, layout, form tokens, a test
+gelato new club --accounts  # with registering, signing in and a members' area
+cd shop
+gelato sandbox              # http://127.0.0.1:8090/, rebuilt when a file changes
+```
+
+| Command | |
+|---|---|
+| `new NAME [--minimal \| --accounts] [--class Class]` | makes a project. The class is the name (`my-shop` is `MyShop`) |
+| `add PATH` | a class for `/PATH/`, and the `use` line that loads it. `add cart/items` makes `cart` too when it is missing: `/cart/items/` is only found through a class `cart` |
+| `sandbox [DIR]` | builds, serves under Cannoli (or with the program's own server when there is none), and builds and starts again when a source changes. A change that does not compile leaves the old one running. `--port`, `--host`, `--server cannoli\|http`, `--debug`, `--no-watch` |
+| `build`, `test`, `clean` | the project's `make`, `make test` (`t/*.strada`), `make clean` |
+| `routes` | every path and what answers it |
+| `request [-i] [METHOD] PATH [name=value ...]` | runs one request in memory and prints the answer |
+| `doctor` | which Strada, Cannoli and objects are used, and whether they fit together |
+
+The sandbox listens on every address, so that it can be opened from another
+machine; `--host 127.0.0.1` keeps it on this one. `--debug` sets
+`GELATO_DEBUG=1`, which the templates turn into `debug => 1`: errors are
+then explained in the browser, to anyone who can reach the port.
+
+`sandbox` runs the project's own `make run`, so an application that needs
+more (sample data, environment) says so in its Makefile: `gelato sandbox
+examples/tracker-objects` works.
+
 ## Building an application
 
-An application's Makefile sets a few variables and includes `gelato.mk`:
+An application's Makefile sets a few variables and includes `gelato.mk`
+(`gelato new` writes one):
 
 ```make
-GELATO = /path/to/this/checkout
-APP   = shop
+APP    = shop
+GELATO ?= $(shell gelato home)     # or the path of this checkout
 include $(GELATO)/gelato.mk
 ```
 
@@ -50,8 +101,9 @@ With modules in `lib/` and the entry files `app_cannoli.strada` and
 Cannoli, `build/shop_http` with its own server), `make run` and
 `make clean`. Every module is compiled on its own (`strada -M`), so a
 change to one page recompiles that page and links again: about half a
-second. Gelato's own modules are compiled once into `build/lib` here
-(`make lib`, which `gelato.mk` runs) and shared by every application.
+second. Gelato's own modules are compiled once and shared by every
+application: the installed objects, or `build/lib` when `GELATO` is this
+checkout (`make lib`, which `gelato.mk` runs).
 The variables are listed at the top of `gelato.mk`;
 `examples/tracker-objects/Makefile` is a complete one.
 
@@ -281,6 +333,7 @@ Not in Perl's Drogo; each is described in its own section below or above.
   value with a line break or a NUL byte in it (the action dies, so text
   from a request cannot add headers to the response).
 - `gelato.mk`: the build of an application from module objects.
+- the `gelato` command, `make install`, and `Gelato::Console`.
 
 ### Not ported
 
@@ -446,10 +499,15 @@ lib/Gelato/Static.strada               files of the project's directories (stati
 lib/Gelato/Session.strada              sessions; Session/{File,DBI,Custom,Memory}.strada are the stores
 lib/Gelato/Routes.strada               the list of routes
 lib/Gelato/Debug.strada                the pages of development mode
+lib/Gelato/Console.strada              routes and in-memory requests from the command line
 lib/Gelato/Server.strada               base class for server modules
 lib/Gelato/Server/{Test,Cannoli,HTTPServer}.strada
 t/*.strada, t/lib/                    Drogo's own tests and test apps, ported
 t/integration.sh                      the test app under Cannoli (.so) and HTTP::Server
+t/tool.sh                             the gelato program, from a scratch install
+bin/gelato.strada                     the gelato command
+templates/                            what `gelato new` copies: basic, minimal, accounts (laid over basic)
+configure                             writes config.mk for the Makefile
 gelato.mk                              include for an application's Makefile (module objects, run, clean)
 mk/modules.mk                         the object build of one tree of modules, used by gelato.mk and `make lib`
 examples/                             the synopsis app, for both servers
@@ -461,6 +519,7 @@ examples/tracker-objects/             the same application, its own copy, built 
 
 ```
 make test          # 477 unit tests: dispatch, attributes, mapping, hooks, before_action, static, extras, sessions, fixes, params, cookies, stream, client_gone
+make test-tool     # 54 checks of the gelato program, installed into build/tool
 make integration   # 68 checks with curl against Cannoli (.so) and HTTP::Server
 make example       # build/example_app.so, build/example_http
 ```

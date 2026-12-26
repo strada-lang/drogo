@@ -1,0 +1,12 @@
+package @CLASS@;
+
+use Gelato;
+use Gelato::Dispatch (
+    auto_redirect => 1,
+    debug         => (core::getenv("GELATO_DEBUG") ? 1 : 0)
+);
+
+# /
+func home(scalar $self) :Index {
+    $self->r()->print("<h1>@NAME@</h1>\n");
+}

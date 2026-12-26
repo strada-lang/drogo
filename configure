@@ -1,0 +1,139 @@
+#!/bin/sh
+# configure - find what Gelato is built with and choose where it goes.
+# Writes config.mk, which the Makefile reads. Optional: without it the
+# Makefile uses the defaults below.
+
+cd "$(dirname "$0")" || exit 1
+
+prefix= bindir= stradalibdir= datadir= strada=${STRADA:-} cannoli=${CANNOLI:-} opt=-O1
+
+usage() {
+    cat <<'HELP'
+Usage: ./configure [options]
+
+Where `make install` puts things:
+  --prefix=DIR         [the prefix Strada is installed in, else /usr/local]
+  --bindir=DIR         the gelato program             [PREFIX/bin]
+  --stradalibdir=DIR   modules and their objects, where Strada finds its
+                       own libraries                  [PREFIX/lib/strada/lib]
+  --datadir=DIR        gelato.mk and the templates go
+                       into DIR/gelato                [PREFIX/share]
+
+What it is built and tested with:
+  --with-strada=FILE   the strada command             [strada on the PATH]
+  --with-cannoli=FILE  the cannoli command            [cannoli on the PATH]
+  --opt=LEVEL          optimization of the objects    [-O1]
+
+STRADA and CANNOLI in the environment do the same as the --with options.
+HELP
+}
+
+for arg in "$@"; do
+    value=${arg#*=}
+    case $arg in
+        --prefix=*)       prefix=$value ;;
+        --bindir=*)       bindir=$value ;;
+        --stradalibdir=*) stradalibdir=$value ;;
+        --datadir=*)      datadir=$value ;;
+        --with-strada=*)  strada=$value ;;
+        --with-cannoli=*) cannoli=$value ;;
+        --opt=*)          opt=$value ;;
+        -h|--help)        usage; exit 0 ;;
+        *) echo "configure: unknown option $arg (./configure --help)" >&2; exit 1 ;;
+    esac
+done
+
+die() { echo "configure: $*" >&2; exit 1; }
+
+for pair in "prefix:$prefix" "bindir:$bindir" "stradalibdir:$stradalibdir" "datadir:$datadir"; do
+    dir=${pair#*:}
+    case $dir in
+        ''|/*) ;;
+        *) die "--${pair%%:*} must be an absolute path: $dir" ;;
+    esac
+done
+case "$prefix$bindir$stradalibdir$datadir$strada$cannoli" in
+    *[!A-Za-z0-9_./+@%=,-]*) die "make cannot handle spaces or shell characters in these paths" ;;
+esac
+
+# --- strada
+strada=$(command -v "${strada:-strada}" 2>/dev/null) || die "strada was not found: put it on the PATH or use --with-strada=FILE"
+case $strada in /*) ;; *) strada=$PWD/$strada ;; esac
+echo "strada:       $strada"
+
+strada_bin=$(dirname "$strada")
+installed=
+if [ -f "$strada_bin/../lib/strada/stradac.id" ]; then
+    installed=$(cd "$strada_bin/.." && pwd)
+fi
+
+# --- what else a build needs
+for tool in make find cmp install nm; do
+    command -v $tool >/dev/null 2>&1 || die "$tool is needed and was not found"
+done
+make --version 2>/dev/null | grep -q 'GNU Make' || echo "note:         'make' is not GNU make; run gmake instead"
+
+# function attributes came with the Strada of 2026-12-24
+probe=$(mktemp -d "${TMPDIR:-/tmp}/gelato-conf-XXXXXX") || die "cannot make a temporary directory"
+trap 'rm -rf "$probe"' EXIT
+cat > "$probe/a.strada" <<'PROBE'
+package A;
+func MODIFY_CODE_ATTRIBUTES(str $package, scalar $code, ...@attrs) { return; }
+func page(scalar $self) :Index { return; }
+package main;
+func main() int { return 0; }
+PROBE
+if "$strada" --check "$probe/a.strada" >"$probe/log" 2>&1; then
+    echo "attributes:   yes"
+else
+    sed 's/^/  /' "$probe/log" >&2
+    die "this Strada does not know function attributes (func f() :Index {...}): it is older than 2026-12-24"
+fi
+
+# --- cannoli (optional)
+if [ -n "$cannoli" ]; then
+    cannoli=$(command -v "$cannoli" 2>/dev/null) || die "--with-cannoli: no such program"
+else
+    cannoli=$(command -v cannoli 2>/dev/null)
+fi
+if [ -z "$cannoli" ]; then
+    echo "cannoli:      not found (sandboxes use HTTP::Server)"
+elif nm -D "$cannoli" 2>/dev/null | grep -q ' strada_attr_defer$'; then
+    echo "cannoli:      $cannoli"
+else
+    echo "cannoli:      $cannoli (too old to load module objects: sandboxes use HTTP::Server)"
+fi
+
+# --- directories
+: "${prefix:=${installed:-/usr/local}}"
+# In config.mk the ones not given follow PREFIX, so that `make install
+# PREFIX=...` moves them all.
+mk_bindir=${bindir:-'$(PREFIX)/bin'}
+mk_stradalibdir=${stradalibdir:-'$(PREFIX)/lib/strada/lib'}
+mk_datadir=${datadir:-'$(PREFIX)/share'}
+: "${bindir:=$prefix/bin}"
+: "${stradalibdir:=$prefix/lib/strada/lib}"
+: "${datadir:=$prefix/share}"
+
+echo "program:      $bindir/gelato"
+echo "modules:      $stradalibdir"
+echo "data:         $datadir/gelato"
+if [ -z "$installed" ]; then
+    echo "note:         $strada is a build tree; make install refuses to put objects"
+    echo "              it made beside another Strada"
+elif [ "$stradalibdir" != "$installed/lib/strada/lib" ]; then
+    echo "note:         Strada looks for modules in $installed/lib/strada/lib;"
+    echo "              programs built without gelato.mk need -L $stradalibdir"
+fi
+
+{
+    echo "# Written by ./configure $*"
+    echo "PREFIX       = $prefix"
+    echo "BINDIR       = $mk_bindir"
+    echo "STRADALIBDIR = $mk_stradalibdir"
+    echo "DATADIR      = $mk_datadir"
+    echo "STRADA       = $strada"
+    [ -z "$cannoli" ] || echo "CANNOLI      = $cannoli"
+    echo "OPT          = $opt"
+} > config.mk
+echo "wrote config.mk; now: make && make install"

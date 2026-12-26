@@ -10,6 +10,8 @@
 #           object is written beside its copy (TREE/Foo/Bar.o), which is
 #           where `use Foo::Bar;` looks for it. FROM stays clean.
 #   STATE   directory for dependency files
+#   ONLY    files and directories in FROM to look for modules in (default:
+#           all of it): ONLY="Gelato.strada Gelato"
 #   LPATH   other trees of modules these ones use (built before this one)
 #   STRADA, OPT, JOBS
 
@@ -17,12 +19,13 @@ FROM   ?= lib
 TREE   ?= build/src
 STATE  ?= build/state
 LPATH  ?=
+ONLY   ?= .
 STRADA ?= strada
 OPT    ?= -O1
 JOBS   ?= $(shell nproc 2>/dev/null || echo 2)
 
 SELF    := $(lastword $(MAKEFILE_LIST))
-MODULES := $(patsubst $(FROM)/%,%,$(shell find $(FROM) -name '*.strada'))
+MODULES := $(patsubst ./%,%,$(shell cd $(FROM) && find $(ONLY) -name '*.strada'))
 SOURCES := $(MODULES:%=$(TREE)/%)
 OBJECTS := $(SOURCES:.strada=.o)
 LFLAGS  := -L $(TREE) $(foreach d,$(LPATH),-L $(d))
@@ -31,6 +34,11 @@ LFLAGS  := -L $(TREE) $(foreach d,$(LPATH),-L $(d))
 # compiler in its build tree and in <prefix>/lib/strada when installed.
 STRADA_BIN  := $(dir $(shell command -v $(STRADA) 2>/dev/null))
 COMPILER_ID := $(firstword $(wildcard $(STRADA_BIN)stradac.id $(STRADA_BIN)../lib/strada/stradac.id))
+
+# What the objects in TREE were built with: the compiler (stradac.id holds
+# a hash of it) and the other trees. Times alone cannot tell objects of
+# two compilers apart when both are in use on one machine.
+BUILT_WITH := $(if $(COMPILER_ID),$(shell cat $(COMPILER_ID))) $(LPATH)
 
 .PHONY: objects pass direct settle-force
 .SECONDARY: $(SOURCES)
@@ -73,7 +81,16 @@ SUBMAKE := $(MAKE) --no-print-directory -f $(SELF) $$jobs
 
 objects:
 	+@jobs=-j$(JOBS); case "$$MAKEFLAGS" in *jobserver*) jobs=;; esac; \
+	if [ -d $(STATE)/deps ]; then \
+	  why=; [ "$$(cat $(STATE)/built-with 2>/dev/null)" = "$(strip $(BUILT_WITH))" ] || why="another compiler or Gelato"; \
+	  for f in $$(cd $(TREE) 2>/dev/null && find . -name '*.strada'); do \
+	    [ -f "$(FROM)/$$f" ] || why="$${f#./} is gone"; done; \
+	  if [ -n "$$why" ]; then echo "  rebuild  $(TREE) ($$why)"; rm -rf $(TREE) $(STATE); fi; \
+	fi; \
 	first=1; [ -d $(STATE)/deps ] && first=; mkdir -p $(STATE); \
+	echo "$(strip $(BUILT_WITH))" > $(STATE)/built-with.new; \
+	cmp -s $(STATE)/built-with.new $(STATE)/built-with || cp $(STATE)/built-with.new $(STATE)/built-with; \
+	rm -f $(STATE)/built-with.new; \
 	: > $(STATE)/rebuilt.flag; \
 	$(SUBMAKE) direct || exit 1; \
 	if [ -n "$$first" ]; then $(SUBMAKE) SETTLE=1 pass || exit 1; fi; \

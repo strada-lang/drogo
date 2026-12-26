@@ -1,0 +1,145 @@
+package Gelato::Console;
+version "0.27.0";
+
+# Gelato::Console - an application from the command line: its routes, and
+# one request run in memory. (An addition to Perl's Drogo.) `gelato routes`
+# and `gelato request` build a program of a few lines around it:
+#
+#   func main(int $argc, array @argv) int {
+#       return Gelato::Console::run("Shop", @argv);
+#   }
+#
+#   PROGRAM routes
+#   PROGRAM request [-i] [-H 'Name: value']... [METHOD] PATH[?QUERY] [name=value]...
+#
+# name=value pairs are a form: they are escaped and sent as the body, and
+# the method is POST unless another is named. A request that changes
+# something is given a form token, so an application with csrf => 1 takes
+# it. -i prints the status and headers too. The result is 0 for a status
+# below 400, else 1.
+
+use Gelato;
+use Gelato::Dispatch ();
+use Gelato::Server::Test;
+
+func run(str $class, array @argv) int {
+    my array @args = @argv;
+    shift(@args);                                    # the program's name
+    my str $what = scalar(@args) ? "" . shift(@args) : "";
+
+    if ($what eq "routes") {
+        print(Gelato::routes_text($class));
+        return 0;
+    }
+    return Gelato::Console::request($class, @args) if $what eq "request";
+
+    print(STDERR, "routes, or request [-i] [-H 'Name: value'] [METHOD] PATH [name=value ...]\n");
+    return 2;
+}
+
+func escape(str $text) str {
+    my str $out = "";
+    my int $i = 0;
+    my int $n = core::byte_length($text);
+    while ($i < $n) {
+        my int $c = core::get_byte($text, $i);
+        if (($c >= 48 && $c <= 57) || ($c >= 65 && $c <= 90) || ($c >= 97 && $c <= 122)
+            || $c == 45 || $c == 46 || $c == 95)
+        {
+            $out .= chr($c);
+        } else {
+            $out .= sprintf("%%%02X", $c);
+        }
+        $i = $i + 1;
+    }
+    return $out;
+}
+
+func request(str $class, array @args) int {
+    my int $show = 0;
+    my str $method = "";
+    my str $path = "";
+    my array @form = ();
+    my hash %headers = ();
+
+    while (scalar(@args)) {
+        my str $arg = "" . shift(@args);
+        if ($arg eq "-i") {
+            $show = 1;
+        } elsif ($arg eq "-H") {
+            my str $header = "" . (shift(@args) // "");
+            my int $colon = index($header, ":");
+            if ($colon < 1) {
+                print(STDERR, "-H takes 'Name: value'\n");
+                return 2;
+            }
+            my str $value = substr($header, $colon + 1);
+            $value =~ s/^\s+//;
+            $headers{substr($header, 0, $colon)} = $value;
+        } elsif ($path eq "" && $arg =~ /^[A-Z]+$/) {
+            $method = $arg;
+        } elsif ($path eq "") {
+            $path = $arg;
+        } elsif (index($arg, "=") > 0) {
+            my int $at = index($arg, "=");
+            push(@form, Gelato::Console::escape(substr($arg, 0, $at)) . "="
+                . Gelato::Console::escape(substr($arg, $at + 1)));
+        } else {
+            print(STDERR, "not a form field (name=value): " . $arg . "\n");
+            return 2;
+        }
+    }
+    if ($path eq "") {
+        print(STDERR, "which path?\n");
+        return 2;
+    }
+
+    $method = scalar(@form) ? "POST" : "GET" if $method eq "";
+    $path = "/" . $path unless substr($path, 0, 1) eq "/";
+
+    my str $query = "";
+    my int $mark = index($path, "?");
+    if ($mark >= 0) {
+        $query = substr($path, $mark + 1);
+        $path  = substr($path, 0, $mark);
+    }
+
+    if ($method ne "GET" && $method ne "HEAD") {
+        my str $token = core::random_bytes_hex(16);
+        my str $cookies = "";
+        foreach my str $name (keys(%headers)) {
+            $cookies = $headers{$name} . "; " if lc($name) eq "cookie";
+        }
+        foreach my str $name (keys(%headers)) {
+            delete($headers{$name}) if lc($name) eq "cookie";
+        }
+        $headers{"Cookie"} = $cookies . "gelato_csrf=" . $token;
+        $headers{"X-CSRF-Token"} = $token;
+    }
+
+    my scalar $r = $class->handler(
+        "uri"            => $path,
+        "args"           => $query,
+        "request_method" => $method,
+        "request_body"   => join("&", @form),
+        "headers_in"     => \%headers
+    );
+
+    if ($show) {
+        say($r->{"status"});
+        say("Content-Type: " . ($r->{"http_header"} // ""));
+        my scalar $sent = $r->{"headers_out"};
+        foreach my str $name (sort(keys(%{$sent}))) {
+            my array @values = ref($sent->{$name}) eq "ARRAY" ? @{$sent->{$name}} : ($sent->{$name});
+            foreach my scalar $value (@values) {
+                say($name . ": " . $value);
+            }
+        }
+        say("");
+    }
+
+    my str $output = "" . ($r->{"output"} // "");
+    print($output);
+    print("\n") if (core::isatty(1) && length($output) && substr($output, length($output) - 1, 1) ne "\n");
+    return int($r->{"status"}) < 400 ? 0 : 1;
+}

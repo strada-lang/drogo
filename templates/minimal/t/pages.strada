@@ -1,0 +1,11 @@
+use Test;
+use Gelato;
+use @CLASS@;
+
+package main;
+
+func main() int {
+    my scalar $r = @CLASS@->handler("uri" => "/");
+    Test::is_num($r->{"status"}, 200, "/ answers");
+    return Test::done_testing();
+}

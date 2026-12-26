@@ -1,0 +1,44 @@
+package @CLASS@::members;
+
+# /members/... : only for those who are signed in.
+
+use @CLASS@;
+extends @CLASS@;
+
+# Runs before every action of this class and of the classes below it. The
+# redirect ends the request: the action does not run.
+func before_action(scalar $self) {
+    return if $self->user() ne "";
+    $self->r()->redirect("/login?next=/members/");
+}
+
+# /members/
+func home(scalar $self) :Index {
+    $self->page("Members", "<p>Signed in as <b>" . $self->h($self->user()) . "</b>, one of "
+        . @CLASS@::Users::count() . ".</p>"
+        . "<h2>Change the password</h2><form method=\"post\" action=\"/members/password\">" . $self->r()->csrf_field()
+        . "<p><label>Current password<br><input type=\"password\" name=\"current\"></label></p>"
+        . "<p><label>New password<br><input type=\"password\" name=\"new\"></label></p>"
+        . "<p><button>Change</button></p></form>");
+}
+
+# POST /members/password
+func change_password(scalar $self) :Path('password') {
+    $self->r()->redirect("/members/") unless $self->r()->is_post();
+
+    my str $new = $self->password("new");
+    my str $problem = @CLASS@::Users::problem($self->user(), $new);
+    $problem = "The current password is wrong."
+        unless @CLASS@::Users::check($self->user(), $self->password("current"));
+
+    if ($problem ne "") {
+        $self->r()->status(400);
+        $self->page("Not changed", "<p class=\"error\">" . $self->h($problem) . "</p><p><a href=\"/members/\">Back</a></p>");
+        return;
+    }
+
+    # ends every session of the account, this one too: sign in again
+    @CLASS@::Users::set_password($self->user(), $new);
+    $self->sign_in($self->user());
+    $self->page("Changed", "<p>Your other sessions were signed out. <a href=\"/members/\">Back</a></p>");
+}

@@ -1,0 +1,17 @@
+# @NAME@ as a program with its own server (one process, no Cannoli):
+#   ./build/@NAME@_http [PORT [ADDRESS]]
+
+use HTTP::Server;
+use Gelato;
+use Gelato::Server::HTTPServer;
+use @CLASS@;
+
+func main(int $argc, array @argv) int {
+    my int $port = $argc > 1 ? int($argv[1]) : 8090;
+    my str $host = $argc > 2 ? "" . $argv[2] : "0.0.0.0";
+
+    my scalar $srv = HTTP::Server->new("Host" => $host, "Port" => $port);
+    Gelato::Server::HTTPServer::mount($srv, "@CLASS@");
+    $srv->run();
+    return 0;
+}

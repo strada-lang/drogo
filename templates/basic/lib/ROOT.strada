@@ -1,0 +1,81 @@
+package @CLASS@;
+
+# The root class: "/" and the pages directly under it, and what every page
+# class below inherits (the layout, the error pages).
+
+use Gelato;
+
+# Above the `use` lines of the classes below: they extend this one, and it
+# has to be a dispatch class by then.
+#   auto_redirect  /hello -> /hello/
+#   static         /static/... is the files of public/
+#   csrf           a POST must carry this browser's form token: put
+#                  $self->r()->csrf_field() into every form
+#   session        $self->r()->session(): data kept for one browser
+#   debug          with GELATO_DEBUG=1 (`gelato sandbox --debug`),
+#                  exceptions and missing pages are explained in the browser
+use Gelato::Dispatch (
+    auto_redirect => 1,
+    static        => { "static" => "public" },
+    csrf          => 1,
+    session       => 1,
+    debug         => (core::getenv("GELATO_DEBUG") ? 1 : 0)
+);
+
+use @CLASS@::hello;
+
+# ---------------------------------------------------------------- pages
+
+# /
+func home(scalar $self) :Index {
+    my scalar $session = $self->r()->session();
+    my str $name = "" . ($session->get("name") // "");
+
+    $self->page("Welcome", ($name eq "" ? "" : "<p>Hello again, " . $self->h($name) . ".</p>")
+        . "<p>This is @NAME@. The page is <code>home</code> in <code>lib/@PATH@.strada</code>.</p>"
+        . "<form method=\"post\" action=\"/name\">" . $self->r()->csrf_field()
+        . "<p><label>Your name <input name=\"name\"></label> <button>Remember it</button></p></form>"
+        . "<p><a href=\"/hello/\">/hello/</a> is another class: <code>lib/@PATH@/hello.strada</code>.</p>");
+}
+
+# POST /name
+func name(scalar $self) :Action {
+    if ($self->r()->is_post()) {
+        $self->r()->session()->set("name", $self->r()->field("name"));
+    }
+    $self->r()->redirect("/");
+}
+
+# ------------------------------------------------- for every page class
+
+# Text made safe to put into HTML.
+func h(scalar $self, scalar $text) str {
+    return $self->r()->escape_html($text);
+}
+
+# Print a whole page: the layout around $body, which is HTML.
+func page(scalar $self, str $title, str $body) void {
+    $self->r()->print(
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">",
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+        "<title>", $self->h($title), " - @NAME@</title>",
+        "<link rel=\"stylesheet\" href=\"/static/style.css\"></head><body>\n",
+        "<nav><a href=\"/\">Home</a> <a href=\"/hello/\">Hello</a></nav>\n",
+        "<h1>", $self->h($title), "</h1>\n",
+        $body,
+        "\n</body></html>\n"
+    );
+}
+
+# An action threw. The exception is in the server's log; visitors do not
+# get to see it.
+func error(scalar $self) {
+    $self->r()->status(500);
+    $self->page("Something broke", "<p>Sorry. The error has been logged.</p>");
+}
+
+# No page for the path.
+func bad_dispatch(scalar $self) {
+    $self->r()->status(404);
+    $self->page("No such page", "<p>Nothing is served at <code>" . $self->h($self->r()->uri()) . "</code>.</p>");
+}

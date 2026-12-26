@@ -1,0 +1,25 @@
+# Requests run in memory, without a server.  make test  (or: gelato test)
+
+use Test;
+use Gelato;
+use @CLASS@;
+
+package main;
+
+func main() int {
+    my scalar $r = @CLASS@->handler("uri" => "/");
+    Test::is_num($r->{"status"}, 200, "/ answers");
+    Test::like($r->{"output"}, "<h1>Welcome</h1>", "with its page");
+
+    $r = @CLASS@->handler("uri" => "/hello/to/%3Cb%3E");
+    Test::is_num($r->{"status"}, 200, "/hello/to/NAME answers");
+    Test::unlike($r->{"output"}, "Hello, <b>", "a name from the path is escaped");
+
+    $r = @CLASS@->handler("uri" => "/no/such/page");
+    Test::is_num($r->{"status"}, 404, "an unknown path is a 404");
+
+    $r = @CLASS@->handler("uri" => "/login", "request_method" => "POST", "request_body" => "user=ada");
+    Test::is_num($r->{"status"}, 403, "a POST without the form token is refused");
+
+    return Test::done_testing();
+}
